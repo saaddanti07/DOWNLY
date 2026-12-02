@@ -20,6 +20,7 @@ from .downloads import exact_stream, media_headers
 from .egress import GuardedProxy
 from .errors import ApiError
 from .http_client import open_public_stream, public_client
+from .integrations import capabilities, reauthorize, recognize
 from .jobs import Jobs
 from .middleware import LimitsMiddleware, SecurityHeadersMiddleware, security_headers
 from .resolver import PublicResolver
@@ -116,6 +117,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def public_url(value: str) -> str:
         return await resolver.check(value, settings.socket_timeout_seconds)
 
+    @app.get("/api/platforms")
+    async def platforms():
+        return {"platforms": capabilities(settings)}
+
+    @app.post("/api/platform-capabilities")
+    async def platform_capabilities(body: UrlRequest):
+        adapter, ref = recognize(body.url)
+        result = next(
+            item for item in capabilities(settings) if item["platform"] == adapter.platform
+        )
+        return {
+            **result,
+            "urlRecognized": True,
+            "requiresOfficialResolution": ref.content_id is None,
+            "downloadPermitted": False,
+            "permissionStatus": "not_checked",
+        }
+
     @app.post("/api/validate-url")
     async def validate_url(body: UrlRequest):
         normalized = await public_url(body.url)
@@ -141,10 +160,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def analyze(body: AnalyzeRequest):
         if not body.authorized:
             raise ApiError("unauthorized_download", 403)
-        normalized = clean_url(body.url)
-        detected = detect_platform(normalized)
+        adapter, ref = recognize(body.url)
+        normalized = ref.url
         await public_url(normalized)
-        job = jobs.create(normalized, detected)
+        job = jobs.create(normalized, adapter.platform)
         return {
             "jobId": job.id,
             "status": job.status,
@@ -179,6 +198,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         fmt = next((fmt for fmt in job.formats if fmt["id"] == format_id), None)
         if not fmt:
             raise ApiError("format_not_found", 404)
+        # Grants can be revoked after analysis. Re-read before any transfer is admitted.
+        approved_hosts = await reauthorize(job.url, fmt["upstream_url"], settings)
+        jobs.get(job_id)  # Authorization awaits I/O; expiry may have occurred meanwhile.
         jobs.acquire_download(job_id, format_id)
         deadline = time.monotonic() + settings.download_timeout_seconds
         proxy = GuardedProxy(
@@ -215,12 +237,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             client = public_client(
                 proxy.url,
                 settings.socket_timeout_seconds,
-                job.url,
-                fmt.get("user_agent", "DOWNLY/0.2"),
+                None,  # Independent originals need no platform/signed URL in Referer.
+                fmt.get("user_agent", "DOWNLY/0.3"),
             )
             # No upstream cookie jar or browser/session credentials. A source needing them fails.
             async with asyncio.timeout_at(deadline):
-                response = await open_public_stream(client, "GET", fmt["upstream_url"])
+                response = await open_public_stream(
+                    client, "GET", fmt["upstream_url"], allowed_hosts=approved_hosts
+                )
             length, content_type = media_headers(
                 response, fmt["container"], settings.max_file_bytes
             )

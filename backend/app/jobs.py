@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 
 from .config import Settings
 from .errors import ApiError
-from .extractor import eligible_formats, extract
+from .extractor import eligible_formats
+from .integrations import analyze
 
 
 @dataclass
@@ -75,12 +76,12 @@ class Jobs:
         try:
             # Includes DNS checks/format filtering, not just the subprocess timeout.
             async with asyncio.timeout(self.settings.analysis_timeout_seconds + 5):
-                info = await extract(job.url, self.settings)
+                info = await analyze(job.url, self.settings)
                 job.formats = await eligible_formats(info, self.settings, self.resolver)
             job.result = {
                 "platform": job.platform,
                 "sourceUrl": job.url,
-                "title": str(info.get("title") or "Video")[:300],
+                "title": info["title"],
                 "durationSeconds": info["duration"],
             }
             job.status = "succeeded"
@@ -104,7 +105,12 @@ class Jobs:
 
     def options(self, job: Job) -> list[dict]:
         if job.status == "failed":
-            raise ApiError(job.error["code"], job.error_status)
+            raise ApiError(
+                job.error["code"],
+                job.error_status,
+                platform=job.error.get("platform"),
+                alternative_url=job.error.get("officialAlternativeUrl"),
+            )
         if job.status != "succeeded":
             raise ApiError("job_not_ready", 409)
         return [

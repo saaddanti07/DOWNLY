@@ -86,10 +86,33 @@ try {
         page.on('request', (r) => {
           if (r.url().includes('/api/analyze')) requests++;
         });
-        await page.locator('#video-url').fill('https://youtu.be/fixture');
+        await page.locator('#video-url').fill('https://youtu.be/Abcdef_12-3');
         await page.locator('button[type=submit]').click();
         await page.locator('#video-url-feedback [role=alert]').waitFor();
         assert.equal(requests, 0, 'Missing consent must not reach the API');
+        // Explicit negative-response fixture: tests presentation, not live platform access.
+        await page.route('**/api/analyze', (route) =>
+          route.fulfill({
+            status: 403,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              error: {
+                code: 'permission_required',
+                officialAlternativeUrl: 'https://untrusted.example.org/',
+              },
+            }),
+          }),
+        );
+        await page.getByRole('checkbox').check();
+        await page.locator('button[type=submit]').click();
+        await page
+          .getByRole('alert')
+          .filter({ hasText: lang === 'en' ? 'No current download grant' : 'لا يوجد تصريح تنزيل' })
+          .waitFor();
+        const official = page.locator('#video-url-feedback a');
+        assert.equal(await official.getAttribute('href'), 'https://studio.youtube.com/');
+        assert.equal(await page.locator('a[download]').count(), 0);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         if (width < 768) {
           await page.locator('button[aria-controls="mobile-menu"]').click();
           await page.locator('#mobile-menu button[aria-pressed="false"]').click();
@@ -101,7 +124,7 @@ try {
         assert.deepEqual(errors, []);
         layouts++;
         console.log(
-          `PASS actual UI ${width}px ${lang}: consent, direction, no overflow, menu, no JS exceptions`,
+          `PASS actual UI ${width}px ${lang}: consent, localized refusal/official link (negative fixture), direction, no overflow, menu, no JS exceptions`,
         );
         await context.close();
       }

@@ -1,6 +1,11 @@
 from dataclasses import dataclass
 
 STATUS_CODES = {
+    "unsupported_url": 422,
+    "integration_unavailable": 503,
+    "operation_not_supported": 422,
+    "permission_required": 403,
+    "content_unavailable": 404,
     "invalid_url": 422,
     "unsupported_platform": 422,
     "unsafe_url": 422,
@@ -24,6 +29,11 @@ STATUS_CODES = {
 }
 
 MESSAGES = {
+    "unsupported_url": "This platform URL format is not supported. Use a direct content link or the official platform.",
+    "integration_unavailable": "No usable authorized-original integration is configured. DOWNLY will not extract media from platform pages. Use the official creator tools.",
+    "operation_not_supported": "This link requires an unsupported platform operation. Open the official platform or submit a direct content link with an approved original-file grant.",
+    "permission_required": "No current download grant exists for this content. A public URL or permission checkbox is not sufficient. Use the official account export or creator tools.",
+    "content_unavailable": "The authorized original file is not currently accessible. Contact its creator or use the official platform.",
     "invalid_url": "Enter a valid HTTP or HTTPS URL without credentials or nonstandard ports.",
     "unsupported_platform": "Use a video link from TikTok, Instagram, Facebook, or YouTube.",
     "unsafe_url": "This URL or its DNS destination is not a permitted public internet address.",
@@ -51,6 +61,8 @@ MESSAGES = {
 class ApiError(Exception):
     code: str
     status: int | None = None
+    platform: str | None = None
+    alternative_url: str | None = None
 
     def __post_init__(self):
         if self.code not in MESSAGES:
@@ -59,4 +71,7 @@ class ApiError(Exception):
             self.status = STATUS_CODES[self.code]
 
     def payload(self) -> dict:
-        return {"code": self.code, "message": MESSAGES[self.code]}
+        result = {"code": self.code, "message": MESSAGES[self.code]}
+        if self.platform and self.alternative_url:
+            result.update(platform=self.platform, officialAlternativeUrl=self.alternative_url)
+        return result

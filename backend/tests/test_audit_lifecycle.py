@@ -28,15 +28,15 @@ async def test_expired_cancelling_job_retains_slot_until_cleanup(monkeypatch):
             cleaning.set()
             await finish.wait()
 
-    monkeypatch.setattr("app.jobs.extract", slow)
+    monkeypatch.setattr("app.jobs.analyze", slow)
     jobs = Jobs(Settings(_env_file=None, max_concurrent_analyses=1))
-    job = jobs.create("https://youtube.com/watch?v=x", "youtube")
+    job = jobs.create("https://youtube.com/watch?v=Abcdef_12-3", "youtube")
     await started.wait()
     job.expires = time.monotonic() - 1
     jobs.purge()
     await cleaning.wait()
     with pytest.raises(ApiError, match="server_busy"):
-        jobs.create("https://youtube.com/watch?v=x", "youtube")
+        jobs.create("https://youtube.com/watch?v=Abcdef_12-3", "youtube")
     close = asyncio.create_task(jobs.close())
     await asyncio.sleep(0)
     assert not close.done()
@@ -70,7 +70,9 @@ async def test_cancellation_during_spawn_still_kills_and_reaps(monkeypatch):
         return process
 
     monkeypatch.setattr("app.extractor.asyncio.create_subprocess_exec", spawn)
-    task = asyncio.create_task(extract("https://youtube.com/watch?v=x", Settings(_env_file=None)))
+    task = asyncio.create_task(
+        extract("https://youtube.com/watch?v=Abcdef_12-3", Settings(_env_file=None))
+    )
     await started.wait()
     task.cancel()
     await asyncio.sleep(0)
@@ -162,9 +164,9 @@ def test_download_options_preserves_failure_status(client, public_dns, monkeypat
     async def fail(*args):
         raise ApiError(code)
 
-    monkeypatch.setattr("app.jobs.extract", fail)
+    monkeypatch.setattr("app.jobs.analyze", fail)
     job_id = client.post(
-        "/api/analyze", json={"url": "https://youtube.com/watch?v=x", "authorized": True}
+        "/api/analyze", json={"url": "https://youtube.com/watch?v=Abcdef_12-3", "authorized": True}
     ).json()["jobId"]
     wait_for_job(client, job_id)
     response = client.get("/api/download-options", params={"job_id": job_id})

@@ -35,6 +35,12 @@ async def upstream(request):
     )
 
 
+async def fixture_grant(*args):
+    return None
+
+
+# Explicit TEST-ONLY grant stand-in; never copied into the production image.
+module.reauthorize = fixture_grant
 # Test-only replacement of the upstream transport, not of any API response.
 module.public_client = lambda *args: httpx.AsyncClient(transport=httpx.MockTransport(upstream))
 app = module.create_app(Settings(_env_file=None, environment="test"))

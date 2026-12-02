@@ -36,11 +36,13 @@ export const en = {
   analyzer: {
     empty: {
       title: 'No link analyzed yet',
-      description: 'Paste a video link above and select “Analyze Link” to check it.',
+      description:
+        'Check a video link above. Only approved creator originals can be downloaded; other links offer official alternatives.',
     },
     checking: {
       title: 'Checking your link…',
-      description: 'The server is analyzing the public source. This may take a few moments.',
+      description:
+        'The server is checking the download grant and authorized original. This may take a few moments.',
     },
     error: {
       title: 'Unable to analyze this link',
@@ -69,7 +71,7 @@ export const en = {
         'Handed to your browser. Check Downloads for progress and completion; this page cannot verify a browser-managed save. An error may open in a separate tab.',
       title: 'Available formats',
       description:
-        'Only standalone, non-DRM video files with audio are listed. Your permission confirmation is not independent proof of rights.',
+        'Only approved original video files with audio are listed, not extracted platform streams. Your checkbox alone does not grant permission.',
       megabytes: 'MiB',
       download: 'Download',
       downloading: 'Downloading…',
@@ -77,7 +79,28 @@ export const en = {
       expiry:
         'Results expire shortly. If a source expires, analyze the link again. Files are transferred through DOWNLY with size and time limits.',
     },
+    officialAlternative: 'Open official tools',
+    officialAlternatives: {
+      youtube:
+        'Use YouTube Studio to download your own uploads, or ask the creator for an authorized original file. Public YouTube links are not download permission.',
+      tiktok:
+        'Use TikTok’s own Save video option where the creator enables it, or request an authorized original from the creator.',
+      instagram:
+        'Use Meta Accounts Center to export your own information, or ask the creator for an authorized original. Account access alone does not grant redistribution rights.',
+      facebook:
+        'Use Meta Accounts Center or the platform’s creator tools for your own content, or request an authorized original from its owner.',
+    },
     apiErrors: {
+      unsupported_url:
+        'This platform URL format is not supported. Use a direct video link or the official tools.',
+      integration_unavailable:
+        'No usable authorized-original integration is configured. DOWNLY will not extract media from platform pages.',
+      operation_not_supported:
+        'This link needs an unsupported platform operation. Use a direct content link with an approved original-file grant, or the official tools.',
+      permission_required:
+        'No current download grant exists for this content. A public link or permission checkbox is not sufficient.',
+      content_unavailable:
+        'The authorized original file is not currently accessible. Contact its creator or use the official tools.',
       download_in_progress:
         'This format is already transferring. Check browser Downloads before retrying.',
       save_failed:
@@ -182,7 +205,7 @@ export const en = {
       platforms: {
         question: 'Which platforms does DOWNLY support?',
         answer:
-          'The backend recognizes TikTok, Instagram, Facebook and YouTube links. Analysis depends on public access, upstream restrictions, and available formats; support does not guarantee a downloadable file.',
+          'DOWNLY recognizes TikTok, Instagram, Facebook and YouTube links. Downloads require an operator-approved public original-file grant. Platform streams are not extracted; other links show official alternatives.',
       },
       account: {
         question: 'Do I need an account?',
@@ -196,12 +219,12 @@ export const en = {
       analyze: {
         question: 'What happens when I select “Analyze Link”?',
         answer:
-          'After you confirm ownership or permission, the URL is sent to the DOWNLY backend. It analyzes public metadata without your passwords or session cookies. Real processing status and eligible formats or a meaningful error are returned.',
+          'After your confirmation, the backend checks the URL, an operator-approved original-file grant and actual original-file access. Without a current grant/integration, it shows an explanation and official tools, never invented formats.',
       },
       formats: {
         question: 'Which formats will be available?',
         answer:
-          'Only non-DRM standalone MP4, WebM, or MOV video files with audio and a verified or reported size within the server limit are listed. No merging, manifest downloads, or protected formats. Availability and rights depend on the source.',
+          'Only approved non-DRM original MP4, WebM or MOV files with audio and a measured size within the server limit are listed. No merging, platform-stream extraction or protected formats.',
       },
       mobile: {
         question: 'Does DOWNLY work on mobile?',
@@ -211,7 +234,7 @@ export const en = {
       availability: {
         question: 'Why might analysis or a download fail?',
         answer:
-          'A source may require login, restrict server access, expire, or offer only protected/segmented formats. DOWNLY does not bypass those limits. Temporary extractor or network failures are reported honestly; no formats are invented.',
+          'A link may have no configured integration or approved grant; its grant or original URL may expire, be revoked, or become inaccessible. DOWNLY offers official alternatives, does not bypass restrictions, and never invents formats.',
       },
     },
   },

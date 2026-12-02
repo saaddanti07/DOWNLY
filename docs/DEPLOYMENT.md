@@ -59,7 +59,7 @@ Using the real service origin printed by Render:
 1. Open `/api/health`: expect HTTP 200 and actual service status. Production `/api/docs` is intentionally disabled.
 2. Open `/`: verify the existing DOWNLY UI, styles/fonts, English/Arabic switch, mobile menu, and same-origin requests.
 3. Submit malformed URLs, localhost/private IPs, unsupported platforms, and a missing permission confirmation: expect meaningful errors, never a download option.
-4. Analyze a real public video that you own or have explicit download permission for. Inspect `/api/analyze` returning 202 and actual `/api/jobs/{id}` progress.
+4. Inspect `/api/platforms`: official API/public-platform downloading must be false. With no catalog, analyze a valid content link and verify an honest failed job plus official alternative. To test success, provision a real reviewed public original-file grant using [PLATFORM_INTEGRATIONS.md](PLATFORM_INTEGRATIONS.md); inspect actual `/api/analyze` 202 and `/api/jobs/{id}` progress.
 5. If analysis succeeds, request the returned `/api/download-options?job_id=...` and download an eligible real file. Check the file bytes, size and playback. Also test expiry, oversized content, and interrupted transfers.
 6. If the provider requires login, blocks the hosting IP, offers only segmented/protected content, or extraction fails, the honest outcome is an error/no eligible formats. Do not add cookies, challenge solvers, fabricated results, or restriction bypasses to make a smoke test appear successful.
 
@@ -68,11 +68,11 @@ A live upstream attempt in this development sandbox returned an access/network e
 ## Operations
 
 - **One worker, one instance:** jobs, short-lived results, capacity counters and rate limits are in memory. Restart/redeploy clears them; users must analyze again. Before horizontal scaling, introduce a shared store, queue, distributed limits and durable job coordination.
-- **Memory:** Linux workers have a 384 MiB address-space cap (not a preallocation). The parent also needs memory for dependencies and network buffers. Monitor actual usage and lower concurrency/metadata limits or choose a larger plan if needed. Do not assume unlimited memory or bandwidth.
+- **Memory:** Phase 3 does not spawn extraction workers. The parent holds bounded catalogs/jobs, dependencies and network buffers. Monitor actual RSS/load and lower concurrency/limits or explicitly approve a different plan if needed; no production capacity guarantee has been measured.
 - **Storage:** no persistent disk is needed; no media is permanently stored. Files pass through the server to the browser, which uses a streamed save-file writer where supported or its native download manager. No full-video JavaScript blob is allocated. Large transfers consume outbound bandwidth and may incur costs.
 - **Logging/privacy:** the Docker start command disables Uvicorn access logs. Audit Render/edge/provider logs and retention separately; capability URLs and source URLs must not be logged in custom telemetry. Never log raw provider errors or request bodies.
 - **Timeouts/proxies:** ensure ingress timeouts support configured transfers. A platform or ingress disconnect can abort a stream even below application limits. The streamed save-file path aborts incomplete staged files. In the native-manager path, the browser owns progress/failure reporting; the page only reports handoff, never completion. Test real mobile/desktop download-manager behavior before launch.
-- **Dependency maintenance:** `yt-dlp` platform extractors change frequently. Update its pinned version deliberately, run security/contract tests, and re-test permitted real sources. The application never self-updates dependencies at runtime.
+- **Dependency maintenance:** no extraction fallback is active in Phase 3. Retained legacy worker dependencies still need reviewed updates/security checks; the application never self-updates. Official APIs/OAuth need separate reviewed implementation before enabling capabilities.
 - **Health is liveness only:** a green health check does not imply any platform is reachable or that content is authorized/downloadable.
 - **TLS and network:** use Render's HTTPS URL. Add infrastructure egress controls and edge-level abuse protection where available. Do not expose the internal loopback egress proxy or enable unreviewed extractor plugins/network backends.
 
@@ -91,3 +91,7 @@ docker run --rm -p 8000:8000 --env-file .env \
 ```
 
 Docker must be available locally. The project can also be tested without Docker using the production-style command in README.md. No successful container build or Render deployment is implied until you run and verify it in that environment.
+
+## Optional Phase 3 operator catalog
+
+No catalog is required for the safe default mode: valid platform links fail clearly and show official alternatives. To enable approved originals only, securely provision a readable private catalog at `DOWNLY_AUTHORIZED_CATALOG_PATH` and set `DOWNLY_AUTHORIZED_MEDIA_HOSTS` to exact independent HTTPS hosts. These are server-only settings, not frontend variables. Follow [the grant setup/revocation guide](PLATFORM_INTEGRATIONS.md); never commit real grants, bake signed media URLs into an image, or expose catalog content via static assets. No new disk/service/paid plan is provisioned by this change.

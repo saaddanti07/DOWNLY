@@ -1,5 +1,7 @@
 # DOWNLY REST API
 
+Phase 3 uses the four adapters and explicitly authorized-original catalog described in [PLATFORM_INTEGRATIONS.md](PLATFORM_INTEGRATIONS.md). There is no active platform-page extraction or official API/OAuth connector. The shipped empty configuration intentionally returns no downloadable results.
+
 Base path: `/api`. JSON request bodies require `Content-Type: application/json`. Unknown fields are rejected; passwords, session cookies and extractor options are not accepted. Source URLs are at most 4096 characters. JSON bodies are limited to 8192 bytes.
 
 Errors use a stable envelope:
@@ -42,7 +44,7 @@ A valid request returns **202 Accepted** with:
 - `pollAfterMs`: recommended polling interval (1000)
 - `expiresInSeconds`: configured job lifetime from creation
 
-Processing performs actual metadata extraction. No formats are returned until extraction and filtering succeed. No permanent media storage or media downloading occurs during analysis (HEAD requests may be used to establish format size).
+Processing validates the adapter's content URL, matches a current operator-reviewed public original-file grant, and performs a real guarded HEAD request for the independently hosted original. No formats are returned until authorization, accessibility, MIME/size checks and filtering succeed. No permanent media storage or media GET occurs during analysis. No catalog means `integration_unavailable`, not invented metadata; no matching grant means `permission_required`. Short links needing resolution return `operation_not_supported` rather than being scraped.
 
 ## GET /api/jobs/{job_id}
 
@@ -71,13 +73,13 @@ interface VideoFormat {
 }
 ```
 
-Only actual extractor results are used. Source/CDN URLs are retained server-side and are not serialized into this response. Eligible formats are standalone video+audio, non-DRM, non-manifest, non-fragmented, with a known/reported size within policy. A missing size is checked with a real public HEAD request (at most 8 probes). Unknown sizes are excluded. Resolution and size are source metadata, not a promise that the upstream will remain accessible. No eligible result returns `no_formats`, never a fabricated option.
+Only reviewed original-file catalog metadata plus a measured HEAD size is used. Original media URLs/rights references remain server-side. Eligible originals must be operator-attested standalone audio+video, non-DRM, non-manifest and non-fragmented, with positive size within policy. Resolution is not invented (`quality` may be null). A successful check is not a promise the original will remain accessible; downloads reauthorize the grant and check the actual GET response.
 
 Pending jobs return 409 `job_not_ready`. Failed jobs preserve the original error status and code (for example 403 for restricted content, 413 for size limits, 503 for temporary errors, 504 for deadlines, or 422 for no eligible formats); unknown/expired jobs return 404.
 
 ## GET /api/download/{job_id}/{format_id}
 
-Additional real transfer endpoint used by the frontend. Revalidates outbound connections/redirects through the SSRF-guarded proxy. Requires an eligible format from an unexpired successful job; arbitrary source URLs are not accepted here.
+Additional real transfer endpoint used by the frontend. Revalidates outbound connections/redirects through the SSRF-guarded proxy. Requires an eligible format from an unexpired successful job; arbitrary source URLs are not accepted here. The operator catalog is re-read before each transfer, including grants used by older jobs. Revoked/expired/changed-URL grants fail with 403 before GET. Original HTTPS redirect hosts must also be approved; platform page redirects are forbidden.
 
 The upstream must return an allowed media content type and a positive Content-Length within the configured file limit. The backend streams bytes as an attachment, enforces the declared/configured byte cap and deadline, and closes all upstream resources when the stream ends or the client disconnects. Upstream cookies, authorization headers and credentials are never accepted from the user.
 
@@ -125,3 +127,12 @@ python -c 'import json,os; print(json.dumps({"url":os.environ["SOURCE_URL"],"aut
 ```
 
 Poll the returned job ID, then request download options only after success. Do not substitute a fabricated format if an upstream request fails.
+
+## Phase 3 capabilities and errors
+
+- `GET /api/platforms`: four independent adapter capability descriptors. No API credentials/grants/rights documents or private original URLs are exposed. `officialApiConfigured` and `publicPlatformDownload` are false.
+- `POST /api/platform-capabilities`: body `{ "url": "..." }`; strict adapter URL recognition only. Returns the descriptor plus `urlRecognized`, `requiresOfficialResolution`, `downloadPermitted: false`, `permissionStatus: not_checked`. It does not grant permission or check content accessibility.
+- New errors: `unsupported_url` (422), `operation_not_supported` (422), `integration_unavailable` (503), `permission_required` (403), `content_unavailable` (404). Existing upstream/rate/size/TTL errors still apply.
+- Adapter errors add fixed `platform` and `officialAlternativeUrl` fields to the existing `error` object. These fields survive failed-job polling and download-options errors. Clients should localize by code, never render raw error HTML or arbitrary links.
+
+See [the integration guide](PLATFORM_INTEGRATIONS.md) for exact fields, recognized URL formats, permission semantics, configuration and official alternatives. Domain-level `supported` in `/api/validate-url` remains recognition of a supported platform, **not** a capability/download-permission claim.

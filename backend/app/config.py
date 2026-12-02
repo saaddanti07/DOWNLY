@@ -12,6 +12,21 @@ class Settings(BaseSettings):
     # JSON array; CORS is unnecessary with the included same-origin deployment.
     cors_origins: list[str] = []
     trusted_proxy_cidrs: list[str] = []
+    authorized_catalog_path: str | None = None
+    authorized_media_hosts: list[str] = []
+
+    @field_validator("authorized_media_hosts")
+    @classmethod
+    def media_hosts(cls, values):
+        import re
+
+        for value in values:
+            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", value) or "." not in value:
+                raise ValueError(
+                    "Authorized media hosts must be exact lowercase DNS names, not URLs or wildcards"
+                )
+        return values
+
     max_concurrent_requests: int = Field(32, ge=1, le=128)
 
     @field_validator("cors_origins")

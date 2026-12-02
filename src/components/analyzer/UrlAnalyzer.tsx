@@ -15,6 +15,7 @@ import { useClipboard } from '@/hooks/useClipboard';
 import { useUrlAnalyzer } from '@/hooks/useUrlAnalyzer';
 import { useTranslation } from '@/i18n/useTranslation';
 import { cn } from '@/lib/cn';
+import { officialAlternatives } from '@/config/platforms';
 
 const INPUT_ID = 'video-url';
 const FEEDBACK_ID = 'video-url-feedback';
@@ -240,6 +241,14 @@ export function UrlAnalyzer() {
         id={FEEDBACK_ID}
         panel={panel}
         errorMessage={errorMessage}
+        officialAlternative={
+          apiError && validation.ok
+            ? {
+                url: officialAlternatives[validation.platform.id],
+                explanation: t(`analyzer.officialAlternatives.${validation.platform.id}`),
+              }
+            : undefined
+        }
         submitted={submitted}
         result={result}
         clipboardBlocked={clipboardBlocked}
