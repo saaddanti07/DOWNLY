@@ -267,3 +267,49 @@ describe('platform integration refusals', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('beta staged transfer reporting', () => {
+  const media = () =>
+    new Response(new Uint8Array([1, 2, 3, 4]), {
+      headers: { 'Content-Type': 'video/mp4', 'Content-Length': '4' },
+    });
+  it('reports actual bytes only after writes, and closes only at verified EOF', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(media()));
+    const order: string[] = [];
+    const writer = {
+      write: vi.fn(async () => {
+        order.push('write');
+      }),
+      close: vi.fn(async () => {
+        order.push('close');
+      }),
+      abort: vi.fn(async () => {}),
+    };
+    await analyzerService.download(
+      format as never,
+      new AbortController().signal,
+      writer,
+      (received) => {
+        order.push(`progress:${received}`);
+      },
+    );
+    expect(order).toEqual(['progress:0', 'write', 'progress:4', 'close']);
+    expect(writer.abort).not.toHaveBeenCalled();
+  });
+  it.each(['write', 'close'] as const)(
+    'distinguishes local %s failures from network errors',
+    async (operation) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(media()));
+      const writer = {
+        write: vi.fn(async () => {}),
+        close: vi.fn(async () => {}),
+        abort: vi.fn(async () => {}),
+      };
+      writer[operation].mockRejectedValueOnce(new Error('Disk error'));
+      await expect(
+        analyzerService.download(format as never, new AbortController().signal, writer),
+      ).rejects.toMatchObject({ code: 'save_failed' });
+      expect(writer.abort).toHaveBeenCalledOnce();
+    },
+  );
+});

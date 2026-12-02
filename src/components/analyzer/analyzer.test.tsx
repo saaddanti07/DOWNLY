@@ -204,3 +204,64 @@ it.each(['en', 'ar'] as const)(
     }
   },
 );
+
+it('shows real staged progress, blocks duplicate taps, cancels and permits retry', async () => {
+  const writer = { write: vi.fn(), close: vi.fn(), abort: vi.fn() };
+  Object.defineProperty(window, 'showSaveFilePicker', {
+    configurable: true,
+    value: vi.fn().mockResolvedValue({ createWritable: async () => writer }),
+  });
+  let signal!: AbortSignal;
+  const download = vi
+    .spyOn(analyzerService, 'download')
+    .mockImplementationOnce(
+      (_format, requestSignal, _writer, progress) =>
+        new Promise((_resolve, reject) => {
+          signal = requestSignal;
+          progress?.(25, 100);
+          signal.addEventListener(
+            'abort',
+            () => reject(new DOMException('Cancelled', 'AbortError')),
+            { once: true },
+          );
+        }),
+    )
+    .mockResolvedValueOnce(undefined);
+  render(
+    <I18nProvider>
+      <DownloadOptions video={video} />
+    </I18nProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+  await screen.findByText(/25% transferred/);
+  expect(download).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: 'Save again' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel download' }));
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    ),
+  );
+  expect(signal.aborted).toBe(true);
+  expect(screen.getByRole('alert').textContent).toContain('Download cancelled');
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+  await screen.findByRole('button', { name: 'Save again' });
+  expect(download).toHaveBeenCalledTimes(2);
+});
+
+it('reports a cancelled save picker without a false completed save', async () => {
+  Object.defineProperty(window, 'showSaveFilePicker', {
+    configurable: true,
+    value: vi.fn().mockRejectedValue(new DOMException('Cancelled', 'AbortError')),
+  });
+  const download = vi.spyOn(analyzerService, 'download');
+  render(
+    <I18nProvider>
+      <DownloadOptions video={video} />
+    </I18nProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Download cancelled');
+  expect(download).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Save again' })).toBeNull();
+});

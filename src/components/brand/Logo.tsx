@@ -74,6 +74,9 @@ export function Logo({ className, markOnly = false }: LogoProps) {
       {!markOnly && (
         <span className="font-display text-lg font-bold tracking-[0.14em] text-white">
           DOWN<span className="text-gradient">LY</span>
+          <span className="ms-1.5 align-middle text-[9px] font-semibold tracking-wide text-slate-400">
+            BETA
+          </span>
         </span>
       )}
     </span>

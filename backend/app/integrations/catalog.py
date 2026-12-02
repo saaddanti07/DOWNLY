@@ -6,6 +6,8 @@ The catalog is a trust boundary: an operator must verify rights out of band.
 
 import asyncio
 import json
+import os
+import stat
 import time
 from pathlib import Path
 from typing import Literal
@@ -74,7 +76,15 @@ class Catalog:
 
         def read():
             # Bound actual reads, not merely stat(), and reject malformed/oversized catalogs.
-            with Path(self.settings.authorized_catalog_path).open("rb") as handle:
+            with os.fdopen(
+                os.open(
+                    Path(self.settings.authorized_catalog_path),
+                    os.O_RDONLY | getattr(os, "O_NONBLOCK", 0),
+                ),
+                "rb",
+            ) as handle:
+                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    raise ValueError("Catalog must be a regular file")
                 content = handle.read(1024 * 1024 + 1)
             if len(content) > 1024 * 1024:
                 raise ValueError()
@@ -120,8 +130,10 @@ class Catalog:
             # Ambiguity is a configuration error; never choose the most permissive grant.
             if len(matching) > 1:
                 raise ApiError("integration_unavailable")
-            if not matching or matching[0].expires_at <= time.time():
+            if not matching:
                 raise ApiError("permission_required")
+            if matching[0].expires_at <= time.time():
+                raise ApiError("authorization_expired")
             grant = matching[0]
             if grant.duration_seconds > self.settings.max_duration_seconds:
                 raise ApiError("file_too_large")

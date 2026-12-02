@@ -1,8 +1,9 @@
 import ipaddress
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,11 +22,27 @@ class Settings(BaseSettings):
         import re
 
         for value in values:
-            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", value) or "." not in value:
+            if (
+                not re.fullmatch(
+                    r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?",
+                    value,
+                )
+                or "." not in value
+            ):
                 raise ValueError(
                     "Authorized media hosts must be exact lowercase DNS names, not URLs or wildcards"
                 )
         return values
+
+    @model_validator(mode="after")
+    def production_catalog_path(self):
+        if (
+            self.environment == "production"
+            and self.authorized_catalog_path
+            and not Path(self.authorized_catalog_path).is_absolute()
+        ):
+            raise ValueError("Production catalog paths must be absolute")
+        return self
 
     max_concurrent_requests: int = Field(32, ge=1, le=128)
 

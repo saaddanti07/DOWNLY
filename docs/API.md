@@ -136,3 +136,11 @@ Poll the returned job ID, then request download options only after success. Do n
 - Adapter errors add fixed `platform` and `officialAlternativeUrl` fields to the existing `error` object. These fields survive failed-job polling and download-options errors. Clients should localize by code, never render raw error HTML or arbitrary links.
 
 See [the integration guide](PLATFORM_INTEGRATIONS.md) for exact fields, recognized URL formats, permission semantics, configuration and official alternatives. Domain-level `supported` in `/api/validate-url` remains recognition of a supported platform, **not** a capability/download-permission claim.
+
+## Phase 4 beta behavior
+
+Health remains process liveness, now with `releaseChannel: beta` on 200; a closing job manager returns 503 `status: shutting_down`. This does not assert catalog/host/platform readiness.
+
+A matching expired grant returns `authorization_expired` (403), distinct from absent/revoked `permission_required` (403); both prevent new transfers. Unexpected internal exceptions return generic `server_error` (500), not raw diagnostics. The frontend additionally localizes `download_cancelled` for picker/staged cancellation. Native browser downloads have no page-observable completion/cancellation callback.
+
+See `PHASE4_SECURITY_REVIEW.md` for executed checks and `ANDROID_BETA_TESTING.md` for physical-device acceptance. The original GET response framing, SSRF, HTTPS/redirect, byte/time, rate/admission and private-grant boundaries are unchanged.

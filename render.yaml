@@ -18,6 +18,11 @@ services:
         value: '[]'
       - key: DOWNLY_TRUSTED_PROXY_CIDRS
         value: '[]'
+      - key: DOWNLY_MAX_CONCURRENT_REQUESTS
+        value: '32'
+      # Safe beta default. Provision real public-original grants separately, never in Git.
+      - key: DOWNLY_AUTHORIZED_MEDIA_HOSTS
+        value: '[]'
       - key: DOWNLY_MAX_CONCURRENT_ANALYSES
         value: '1'
       - key: DOWNLY_MAX_CONCURRENT_DOWNLOADS

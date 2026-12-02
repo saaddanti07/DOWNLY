@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { API_ERROR_CODES } from '@/services/analyzer';
+
 import { PLATFORM_IDS } from '@/config/platforms';
 
 import { ar } from './ar';
@@ -108,4 +110,11 @@ describe('translate', () => {
     // @ts-expect-error — deliberately invalid key
     expect(translate(en, 'nav.missing')).toBe('nav.missing');
   });
+});
+
+it('localizes every API and beta transfer error in both languages', () => {
+  for (const code of API_ERROR_CODES) {
+    expect(en.analyzer.apiErrors[code].trim().length).toBeGreaterThan(0);
+    expect(ar.analyzer.apiErrors[code].trim().length).toBeGreaterThan(0);
+  }
 });
