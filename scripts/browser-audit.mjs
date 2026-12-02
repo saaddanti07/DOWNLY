@@ -80,6 +80,7 @@ try {
           waitUntil: 'networkidle',
         });
         assert.equal(await page.locator('h1').count(), 1);
+        assert.ok(await page.getByText('BETA', { exact: true }).first().isVisible());
         assert.equal(await page.locator('html').getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         let requests = 0;

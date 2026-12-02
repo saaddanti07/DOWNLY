@@ -57,8 +57,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             sweeper.cancel()
             await asyncio.gather(sweeper, return_exceptions=True)
-            await jobs.close()
-            resolver.close()
+            try:
+                await jobs.close()
+            finally:
+                resolver.close()
 
     app = FastAPI(
         title="DOWNLY API",
@@ -105,14 +107,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(Exception)
     async def server_error(request: Request, exc: Exception):
         return JSONResponse(
-            {"error": ApiError("temporary_error").payload()},
+            {"error": ApiError("server_error").payload()},
             status_code=500,
             headers=security_headers(settings.environment == "production", True),
         )
 
     @app.get("/api/health")
     async def health():
-        return {"status": "ok", "service": "downly-api", "version": "0.2.0"}
+        if jobs.closing:
+            return JSONResponse(
+                {"status": "shutting_down", "service": "downly-api"}, status_code=503
+            )
+        return {
+            "status": "ok",
+            "service": "downly-api",
+            "version": "0.2.0",
+            "releaseChannel": "beta",
+        }
 
     async def public_url(value: str) -> str:
         return await resolver.check(value, settings.socket_timeout_seconds)

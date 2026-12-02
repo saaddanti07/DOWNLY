@@ -95,3 +95,11 @@ Docker must be available locally. The project can also be tested without Docker 
 ## Optional Phase 3 operator catalog
 
 No catalog is required for the safe default mode: valid platform links fail clearly and show official alternatives. To enable approved originals only, securely provision a readable private catalog at `DOWNLY_AUTHORIZED_CATALOG_PATH` and set `DOWNLY_AUTHORIZED_MEDIA_HOSTS` to exact independent HTTPS hosts. These are server-only settings, not frontend variables. Follow [the grant setup/revocation guide](PLATFORM_INTEGRATIONS.md); never commit real grants, bake signed media URLs into an image, or expose catalog content via static assets. No new disk/service/paid plan is provisioned by this change.
+
+## Phase 4 controlled beta gates
+
+Review [the deployment audit/environment inventory](PHASE4_DEPLOYMENT_AUDIT.md) and [security results/remaining gates](PHASE4_SECURITY_REVIEW.md) before explicitly approving a deployment. No paid Render deployment is performed automatically by this work. The new GitHub Actions container job builds an image only; it never publishes/deploys/provisions a service.
+
+Use a private **absolute** catalog path readable by the non-root runtime; only regular files (including secret-file symlinks) are supported, not named pipes/devices. The Blueprint deliberately leaves authorized hosts empty until the operator provisions real approved originals. Same-origin `DOWNLY_CORS_ORIGINS=[]` is correct; add only actual reviewed frontend origins if deliberately separating hosting.
+
+After approval and an actual deployment, run `python scripts/smoke_beta.py --origin https://YOUR_ACTUAL_BETA_ORIGIN`, verify host/grant/download behavior and resource usage, and complete [the Redmi 9/Chrome checklist](ANDROID_BETA_TESTING.md). Do not substitute local/CI/emulated success for these deployment/device gates. A beta link alone is not access control; use only public-distribution grants.

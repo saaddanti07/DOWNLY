@@ -65,6 +65,8 @@ export const en = {
     authorization:
       'I own this video or have explicit permission to download it, and my use complies with the platform’s terms. Public availability alone does not grant permission.',
     ready: {
+      cancel: 'Cancel download',
+      progress: '{percent}% transferred — saving is confirmed only after verification.',
       bytes: 'B',
       kibibytes: 'KiB',
       browserManaged:
@@ -91,6 +93,11 @@ export const en = {
         'Use Meta Accounts Center or the platform’s creator tools for your own content, or request an authorized original from its owner.',
     },
     apiErrors: {
+      authorization_expired:
+        'The download authorization has expired. Ask the operator or creator to renew it, or use official tools.',
+      download_cancelled:
+        'Download cancelled. No completed save has been confirmed. You can try again.',
+      server_error: 'The server could not complete the request. Please try again later.',
       unsupported_url:
         'This platform URL format is not supported. Use a direct video link or the official tools.',
       integration_unavailable:

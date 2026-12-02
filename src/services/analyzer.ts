@@ -1,6 +1,9 @@
 import { PLATFORM_IDS, type PlatformId } from '@/config/platforms';
 
 export const API_ERROR_CODES = [
+  'authorization_expired',
+  'download_cancelled',
+  'server_error',
   'unsupported_url',
   'integration_unavailable',
   'operation_not_supported',
@@ -220,7 +223,12 @@ export const analyzerService = {
     }
   },
 
-  async download(format: VideoFormat, signal: AbortSignal, writer: DownloadWriter): Promise<void> {
+  async download(
+    format: VideoFormat,
+    signal: AbortSignal,
+    writer: DownloadWriter,
+    onProgress?: (received: number, total: number) => void,
+  ): Promise<void> {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(610_000)]);
     try {
@@ -250,6 +258,8 @@ export const analyzerService = {
       }
       reader = response.body.getReader();
       let received = 0;
+      let written = 0;
+      onProgress?.(0, expected);
       for (;;) {
         deadline.throwIfAborted();
         const { done, value } = await reader.read();
@@ -258,12 +268,25 @@ export const analyzerService = {
         if (received > expected) throw new AnalyzerApiError('source_expired');
         // Backpressure all the way to the staged file; never concatenate a video/blob.
         for (let offset = 0; offset < value.length; offset += 65536) {
-          await writer.write(value.subarray(offset, offset + 65536));
+          const chunk = value.subarray(offset, offset + 65536);
+          deadline.throwIfAborted();
+          try {
+            await writer.write(chunk);
+          } catch {
+            throw new AnalyzerApiError('save_failed');
+          }
+          deadline.throwIfAborted();
+          written += chunk.byteLength;
+          onProgress?.(written, expected);
         }
       }
       deadline.throwIfAborted();
       if (received !== expected) throw new AnalyzerApiError('source_expired');
-      await writer.close();
+      try {
+        await writer.close();
+      } catch {
+        throw new AnalyzerApiError('save_failed');
+      }
     } catch (error) {
       await writer.abort(error).catch(() => undefined);
       if (signal.aborted) throw error;

@@ -170,7 +170,7 @@ async def test_authorized_original_returns_only_reviewed_metadata_and_real_head_
         ({"download_permitted": 1}, "integration_unavailable"),
         ({"muxed_audio_video": False}, "integration_unavailable"),
         ({"audience": "private"}, "integration_unavailable"),
-        ({"expires_at": 1}, "permission_required"),
+        ({"expires_at": 1}, "authorization_expired"),
         ({"source_url": "https://youtu.be/Zbcdef_12-3"}, "permission_required"),
         ({"media_url": "https://evil.example.org/original.mp4"}, "permission_required"),
         ({"media_url": "http://originals.example.org/original.mp4"}, "permission_required"),

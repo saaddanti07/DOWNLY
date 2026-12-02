@@ -81,20 +81,28 @@ Grants are public distribution grants, not access to the original user's platfor
 
 ## Errors and user experience
 
-| Code                      | HTTP | Meaning                                                                                                               |
-| ------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------- |
-| `unsupported_url`         | 422  | Supported platform, unsupported/malformed content URL shape                                                           |
-| `operation_not_supported` | 422  | Short/share link needs resolution not provided by an approved connector                                               |
-| `integration_unavailable` | 503  | Catalog/host settings absent, unreadable or invalid integration configuration                                         |
-| `permission_required`     | 403  | No unique current public download grant, grant expired/revoked, changed media URL, unapproved host or HTTPS downgrade |
-| `content_unavailable`     | 404  | Authorized-original transport failure                                                                                 |
-| `restricted_content`      | 403  | Original host denies access; no authentication fallback                                                               |
-| `source_expired`          | 502  | Original unavailable or invalid media/status/framing response                                                         |
-| `temporary_error`         | 503  | Temporary upstream failure                                                                                            |
+| Code                      | HTTP | Meaning                                                                                                       |
+| ------------------------- | ---- | ------------------------------------------------------------------------------------------------------------- |
+| `unsupported_url`         | 422  | Supported platform, unsupported/malformed content URL shape                                                   |
+| `operation_not_supported` | 422  | Short/share link needs resolution not provided by an approved connector                                       |
+| `integration_unavailable` | 503  | Catalog/host settings absent, unreadable or invalid integration configuration                                 |
+| `permission_required`     | 403  | No unique current public download grant, grant revoked, changed media URL, unapproved host or HTTPS downgrade |
+| `content_unavailable`     | 404  | Authorized-original transport failure                                                                         |
+| `restricted_content`      | 403  | Original host denies access; no authentication fallback                                                       |
+| `source_expired`          | 502  | Original unavailable or invalid media/status/framing response                                                 |
+| `temporary_error`         | 503  | Temporary upstream failure                                                                                    |
 
 Other existing size/time/job/rate/security errors remain unchanged. Known failed-job polling still returns HTTP 200 with `status: failed`; its error contains the code. Failed download-options requests preserve the underlying error status. Adapter errors include `platform` and a fixed `officialAlternativeUrl`. They never disclose the private media URL, rights reference, file path, raw upstream errors or credentials.
 
 The existing status panel localizes new errors in **English and Arabic** and offers a fixed official-tools link with platform-specific instructions. It does not render arbitrary server-supplied links. No fake format or download action appears on refusal. The full-file writer/native-manager behavior from Phase 2 remains unchanged.
+
+## Phase 4 beta preparation
+
+See [the deployment audit](PHASE4_DEPLOYMENT_AUDIT.md), [focused review/results](PHASE4_SECURITY_REVIEW.md) and [Redmi 9 testing workflow](ANDROID_BETA_TESTING.md). The beta is not deployed by this task; physical-device results remain unexecuted.
+
+A matching grant whose timestamp has elapsed now returns **`authorization_expired` (403)**; missing/revoked grants still return `permission_required` (403). This does not expose previous private grant contents. Unexpected internal failures use `server_error` (500). Browser-side `download_cancelled` distinguishes a cancelled picker/staged transfer; native-manager cancellation remains visible in Chrome Downloads, not detectable by this page.
+
+Production catalog paths must be **absolute**. The reader accepts only regular files (including a private secret-file symlink to a regular file), rejects FIFO/device inputs, and retains the existing byte/record/schema caps. The operator-only generator and new `test_phase4_end_to_end.py` verify a genuinely generated/decoded H.264/AAC original through the application with test-controlled external transport; they are not platform/TLS/Render/device certification.
 
 ## Future official API integrations
 

@@ -23,6 +23,7 @@ export function DownloadOptions({ video }: { video: AnalyzedVideo }) {
   const [handedOff, setHandedOff] = useState(false);
   const [error, setError] = useState<ApiErrorCode | null>(null);
   const [expired, setExpired] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -42,6 +43,7 @@ export function DownloadOptions({ video }: { video: AnalyzedVideo }) {
     setError(null);
     setSavedId(null);
     setHandedOff(false);
+    setProgress(null);
     try {
       const picker = (
         window as Window & {
@@ -63,16 +65,24 @@ export function DownloadOptions({ video }: { video: AnalyzedVideo }) {
         await writable.abort();
         return;
       }
-      await analyzerService.download(format, controller.signal, writable);
+      await analyzerService.download(format, controller.signal, writable, (received, total) => {
+        if (!controller.signal.aborted) setProgress(Math.floor((received / total) * 100));
+      });
       if (controller.signal.aborted) return;
       setSavedId(format.id);
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return;
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        if (!controller.signal.aborted) setError('download_cancelled');
+        return;
+      }
       if (!controller.signal.aborted)
         setError(error instanceof AnalyzerApiError ? error.code : 'save_failed');
     } finally {
-      if (!controller.signal.aborted) setPendingId(null);
-      if (controllerRef.current === controller) controllerRef.current = null;
+      if (controllerRef.current === controller) {
+        setPendingId(null);
+        setProgress(null);
+        controllerRef.current = null;
+      }
     }
   };
 
@@ -126,6 +136,26 @@ export function DownloadOptions({ video }: { video: AnalyzedVideo }) {
       <p className="mt-3 text-xs leading-relaxed text-slate-400">
         {expired ? t('analyzer.apiErrors.job_not_found') : t('analyzer.ready.expiry')}
       </p>
+      {pendingId && (
+        <div className="mt-3 space-y-2">
+          {progress !== null && (
+            <p role="status" className="text-xs text-slate-300">
+              {t('analyzer.ready.progress', { percent: progress })}
+            </p>
+          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setError('download_cancelled');
+              setSavedId(null);
+              controllerRef.current?.abort();
+            }}
+          >
+            {t('analyzer.ready.cancel')}
+          </Button>
+        </div>
+      )}
       {handedOff && (
         <p role="status" className="mt-3 text-xs leading-relaxed text-slate-400">
           {t('analyzer.ready.browserManaged')}
