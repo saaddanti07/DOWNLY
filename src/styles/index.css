@@ -1,0 +1,341 @@
+@import 'tailwindcss';
+
+/* ==========================================================================
+   DOWNLY design tokens
+   Deep black + dark navy surfaces, purple → electric blue brand gradient.
+   ========================================================================== */
+
+@theme {
+  /* ---------- Typography ---------- */
+  --font-sans:
+    'Inter Variable', 'IBM Plex Sans Arabic', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    Roboto, sans-serif;
+  --font-display:
+    'Sora Variable', 'Inter Variable', 'IBM Plex Sans Arabic', ui-sans-serif, system-ui, sans-serif;
+
+  /* ---------- Surfaces ---------- */
+  --color-ink-950: #04050d;
+  --color-ink-900: #070a17;
+  --color-ink-850: #0a0f21;
+  --color-ink-800: #0d1327;
+  --color-ink-700: #121a34;
+  --color-ink-600: #1a2444;
+
+  /* ---------- Brand ---------- */
+  --color-brand-300: #c4b5fd;
+  --color-brand-400: #a78bfa;
+  --color-brand-500: #8b5cf6;
+  --color-brand-600: #7c3aed;
+  --color-brand-700: #6d28d9;
+  --color-electric-300: #7dd3fc;
+  --color-electric-400: #38bdf8;
+  --color-electric-500: #0ea5e9;
+  --color-electric-600: #2563eb;
+
+  /* ---------- Elevation ---------- */
+  --shadow-glow-sm: 0 0 24px -6px rgba(124, 58, 237, 0.45);
+  --shadow-glow: 0 0 48px -12px rgba(99, 102, 241, 0.55);
+  --shadow-glow-blue: 0 0 64px -16px rgba(37, 99, 235, 0.6);
+  --shadow-panel: 0 30px 80px -30px rgba(2, 4, 16, 0.95);
+
+  /* ---------- Motion ---------- */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-float-slow: float 10s ease-in-out 1.2s infinite;
+  --animate-aurora: aurora 16s ease-in-out infinite alternate;
+  --animate-shimmer: shimmer 1.8s linear infinite;
+  --animate-shake: shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  --animate-pulse-soft: pulse-soft 3s ease-in-out infinite;
+  --animate-fade-in: fade-in 200ms ease-out both;
+  --animate-dialog-in: dialog-in 260ms var(--ease-out-expo) both;
+}
+
+/* ---------- Keyframes (shared by utilities and illustration classes) ---------- */
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes aurora {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2%, -3%, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-2%, 2%, 0) scale(0.96);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes shake {
+  10%,
+  90% {
+    transform: translateX(-2px);
+  }
+  20%,
+  80% {
+    transform: translateX(4px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-6px);
+  }
+  40%,
+  60% {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes scan {
+  0%,
+  100% {
+    transform: translateX(0);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateX(140px);
+    opacity: 1;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+   Base
+   ========================================================================== */
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+    color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--color-ink-950);
+    color: #e2e8f0;
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+
+  /* Arabic gets its own type stack; Latin letter-spacing must never be applied to Arabic script. */
+  [dir='rtl'] {
+    --font-sans:
+      'IBM Plex Sans Arabic', 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+      sans-serif;
+    --font-display:
+      'IBM Plex Sans Arabic', 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+      sans-serif;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+  }
+
+  /* Tight tracking is designed for Latin; Arabic script must keep its natural spacing. */
+  [dir='rtl'] :is(h1, h2, h3) {
+    letter-spacing: 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-electric-400);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: rgba(124, 58, 237, 0.5);
+    color: #fff;
+  }
+
+  * {
+    scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+  }
+}
+
+/* ==========================================================================
+   Components
+   ========================================================================== */
+
+@layer components {
+  /* Small uppercase label above section titles */
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-brand-300);
+  }
+
+  [dir='rtl'] .eyebrow {
+    letter-spacing: 0;
+    font-size: 0.8125rem;
+  }
+
+  /* Small uppercase heading for footer columns */
+  .heading-xs {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #e2e8f0;
+  }
+
+  [dir='rtl'] .heading-xs {
+    letter-spacing: 0;
+    font-size: 0.8125rem;
+  }
+
+  .eyebrow::before {
+    content: '';
+    display: inline-block;
+    width: 1.75rem;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--color-brand-400));
+  }
+
+  [dir='rtl'] .eyebrow::before {
+    background: linear-gradient(270deg, transparent, var(--color-brand-400));
+  }
+
+  /* Scroll reveal */
+  .reveal {
+    opacity: 0;
+    transform: translateY(20px);
+    transition:
+      opacity 700ms var(--ease-out-expo) var(--reveal-delay, 0ms),
+      transform 700ms var(--ease-out-expo) var(--reveal-delay, 0ms);
+    will-change: opacity, transform;
+  }
+
+  .reveal-visible {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Illustration micro-animations */
+  .ill-float {
+    animation: float 5s ease-in-out infinite;
+  }
+
+  .ill-float-delayed {
+    animation: float 6s ease-in-out 1.4s infinite;
+  }
+
+  .ill-scan {
+    animation: scan 2.8s ease-in-out infinite;
+  }
+
+  .ill-pulse {
+    animation: pulse-soft 2.4s ease-in-out infinite;
+  }
+}
+
+/* ==========================================================================
+   Utilities
+   ========================================================================== */
+
+/* Brand gradient applied to text */
+@utility text-gradient {
+  background-image: linear-gradient(
+    100deg,
+    var(--color-brand-300) 0%,
+    #818cf8 42%,
+    var(--color-electric-400) 100%
+  );
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+/* Frosted panel used for cards and the analyzer */
+@utility glass-panel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.02) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* Subtle architectural grid that fades out toward the edges */
+@utility bg-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse 85% 70% at 50% 0%, #000 25%, transparent 100%);
+  mask-image: radial-gradient(ellipse 85% 70% at 50% 0%, #000 25%, transparent 100%);
+}
+
+/* ==========================================================================
+   Reduced motion — keep everything usable, drop the movement
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}

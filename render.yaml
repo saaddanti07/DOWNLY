@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: downly
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    numInstances: 1
+    healthCheckPath: /api/health
+    envVars:
+      - key: DOWNLY_ENVIRONMENT
+        value: production
+      - key: DOWNLY_SERVE_FRONTEND
+        value: 'true'
+      - key: DOWNLY_CORS_ORIGINS
+        value: '[]'
+      - key: DOWNLY_TRUSTED_PROXY_CIDRS
+        value: '[]'
+      - key: DOWNLY_MAX_CONCURRENT_ANALYSES
+        value: '1'
+      - key: DOWNLY_MAX_CONCURRENT_DOWNLOADS
+        value: '2'
+      - key: DOWNLY_MAX_FILE_BYTES
+        value: '104857600'
+      - key: DOWNLY_ANALYSIS_TIMEOUT_SECONDS
+        value: '45'
