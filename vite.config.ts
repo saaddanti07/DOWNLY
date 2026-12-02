@@ -21,6 +21,6 @@ export default defineConfig(({ mode }) => {
     },
     server: { host: true, allowedHosts: true, proxy },
     preview: { host: true, allowedHosts: true, proxy },
-    test: { environment: 'node', include: ['src/**/*.test.ts'] },
+    test: { environment: 'node', include: ['src/**/*.test.{ts,tsx}'] },
   };
 });

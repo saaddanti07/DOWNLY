@@ -1,4 +1,6 @@
 import ipaddress
+from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -6,10 +8,32 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="DOWNLY_", extra="ignore")
-    environment: str = "development"
+    environment: Literal["development", "test", "production"] = "development"
     # JSON array; CORS is unnecessary with the included same-origin deployment.
     cors_origins: list[str] = []
     trusted_proxy_cidrs: list[str] = []
+    max_concurrent_requests: int = Field(32, ge=1, le=128)
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_origins(cls, values):
+        for value in values:
+            parts = urlsplit(value)
+            _ = parts.port
+            if (
+                parts.scheme not in ("http", "https")
+                or not parts.hostname
+                or parts.username is not None
+                or parts.password is not None
+                or parts.path
+                or parts.query
+                or parts.fragment
+                or "*" in value
+            ):
+                raise ValueError(
+                    "CORS entries must be explicit HTTP(S) origins without paths or credentials"
+                )
+        return values
 
     @field_validator("trusted_proxy_cidrs")
     @classmethod

@@ -45,6 +45,7 @@ describe('validateVideoUrl', () => {
     'https://www.tiktok.com/',
     'https://www.tiktok.com/@creator',
     'https://www.youtube.com/',
+    'https://www.youtube.com/watch?v=',
     'https://www.youtube.com/@channel',
     'https://www.youtube.com/playlist?list=PL123',
     'https://www.instagram.com/creator',

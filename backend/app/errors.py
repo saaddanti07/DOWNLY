@@ -1,5 +1,28 @@
 from dataclasses import dataclass
 
+STATUS_CODES = {
+    "invalid_url": 422,
+    "unsupported_platform": 422,
+    "unsafe_url": 422,
+    "restricted_content": 403,
+    "unauthorized_download": 403,
+    "no_formats": 422,
+    "file_too_large": 413,
+    "processing_failed": 502,
+    "processing_timeout": 504,
+    "temporary_error": 503,
+    "rate_limited": 429,
+    "server_busy": 503,
+    "job_not_found": 404,
+    "job_not_ready": 409,
+    "format_not_found": 404,
+    "source_expired": 502,
+    "invalid_request": 422,
+    "download_in_progress": 409,
+    "not_found": 404,
+    "method_not_allowed": 405,
+}
+
 MESSAGES = {
     "invalid_url": "Enter a valid HTTP or HTTPS URL without credentials or nonstandard ports.",
     "unsupported_platform": "Use a video link from TikTok, Instagram, Facebook, or YouTube.",
@@ -17,6 +40,9 @@ MESSAGES = {
     "job_not_ready": "This analysis has not finished yet.",
     "format_not_found": "This format is unavailable. Analyze the link again.",
     "source_expired": "The source link expired or could not be downloaded. Analyze the link again.",
+    "download_in_progress": "This format is already being transferred. Check your browser downloads before retrying.",
+    "not_found": "The requested endpoint was not found.",
+    "method_not_allowed": "This HTTP method is not allowed for this endpoint.",
     "invalid_request": "The request body or parameters are invalid.",
 }
 
@@ -24,7 +50,13 @@ MESSAGES = {
 @dataclass
 class ApiError(Exception):
     code: str
-    status: int = 400
+    status: int | None = None
+
+    def __post_init__(self):
+        if self.code not in MESSAGES:
+            self.code = "temporary_error"
+        if self.status is None:
+            self.status = STATUS_CODES[self.code]
 
     def payload(self) -> dict:
         return {"code": self.code, "message": MESSAGES[self.code]}

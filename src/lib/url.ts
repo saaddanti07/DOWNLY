@@ -50,7 +50,7 @@ function looksLikeVideoLink(platformId: PlatformId, url: URL): boolean {
       if (normalizeHostname(url.hostname) === 'youtu.be') {
         return segments.length > 0;
       }
-      if (url.searchParams.has('v')) {
+      if (url.searchParams.get('v')?.trim()) {
         return true;
       }
       return segments.some((segment) => YOUTUBE_VIDEO_PREFIXES.includes(segment.toLowerCase()));
@@ -119,6 +119,7 @@ export function validateVideoUrl(raw: string): ValidationResult {
     return { ok: false, issue: 'malformed' };
   }
 
+  if (url.href.length > 4096) return { ok: false, issue: 'malformed' };
   const platform = findPlatformByHostname(url.hostname);
   if (!platform) {
     return { ok: false, issue: 'unsupported' };

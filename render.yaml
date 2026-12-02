@@ -4,6 +4,8 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    # PAID Render service configuration. This audit does not provision/deploy it.
+    # Keep this existing plan unless the owner explicitly approves a change.
     plan: starter
     numInstances: 1
     healthCheckPath: /api/health

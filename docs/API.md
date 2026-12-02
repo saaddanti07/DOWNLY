@@ -73,7 +73,7 @@ interface VideoFormat {
 
 Only actual extractor results are used. Source/CDN URLs are retained server-side and are not serialized into this response. Eligible formats are standalone video+audio, non-DRM, non-manifest, non-fragmented, with a known/reported size within policy. A missing size is checked with a real public HEAD request (at most 8 probes). Unknown sizes are excluded. Resolution and size are source metadata, not a promise that the upstream will remain accessible. No eligible result returns `no_formats`, never a fabricated option.
 
-Pending jobs return 409 `job_not_ready`. Failed jobs return 422 with the original error code; unknown/expired jobs return 404.
+Pending jobs return 409 `job_not_ready`. Failed jobs preserve the original error status and code (for example 403 for restricted content, 413 for size limits, 503 for temporary errors, 504 for deadlines, or 422 for no eligible formats); unknown/expired jobs return 404.
 
 ## GET /api/download/{job_id}/{format_id}
 
@@ -81,7 +81,11 @@ Additional real transfer endpoint used by the frontend. Revalidates outbound con
 
 The upstream must return an allowed media content type and a positive Content-Length within the configured file limit. The backend streams bytes as an attachment, enforces the declared/configured byte cap and deadline, and closes all upstream resources when the stream ends or the client disconnects. Upstream cookies, authorization headers and credentials are never accepted from the user.
 
-If failure happens before streaming, a JSON error/status is returned. If the upstream fails **after headers have been sent**, HTTP cannot replace the response with a new JSON error: the stream terminates instead. The browser reports the transfer failure and does not save a partial blob. `Content-Length` enables truncation detection. Files are buffered only in the **browser** for its eventual local save; server transfers are streamed.
+If failure happens before streaming, a JSON error/status is returned. If the upstream fails **after headers have been sent**, HTTP cannot replace the response with a new JSON error: the stream terminates instead. The server verifies the exact received count and withholds one final byte until EOF verification, so a late upstream error cannot look like a complete attachment. It streams in at most 64 KiB chunks and never buffers entire media. `Content-Length` enables client truncation detection.
+
+Where the File System Access API is available, the frontend streams with backpressure into a staged file and closes it only after exact-length verification; errors abort it. Otherwise (including many Android browsers), a same-origin link hands the response to the native download manager, without a JavaScript blob or a forced `download` filename on a JSON error. The page cannot observe native completion and explicitly says so; errors can open separately, and users check the browser Downloads UI. Native transfers are not cancelled by changing the analyzer field. Real-device/browser compatibility remains a manual release check.
+
+Only one active transfer per job/format is admitted; duplicates return 409 `download_in_progress`. Transfers accepted before job expiry may finish within their original deadline, but no new transfer can start after expiry.
 
 ## Error codes
 
@@ -105,7 +109,7 @@ If failure happens before streaming, a JSON error/status is returned. If the ups
 | `format_not_found`      | 404 — unknown format                                                |
 | `source_expired`        | 502 — upstream URL expired, bad response, or transfer unavailable   |
 
-The frontend also uses `network_error` for fetch/transfer failures. Individual upstream private-content errors are sometimes indistinguishable from unavailable content; fixed safe messages replace raw provider diagnostics. No authentication or retry-bypass fallback is attempted.
+The API also returns `download_in_progress` (409) for a duplicate active transfer, and structured `not_found`/`method_not_allowed` errors for missing endpoints/unsupported methods. The frontend uses `save_failed` for local save-file permission/storage errors and `network_error` for fetch/transfer failures. Individual upstream private-content errors are sometimes indistinguishable from unavailable content; fixed safe messages replace raw provider diagnostics. No authentication or retry-bypass fallback is attempted.
 
 ## Manual verification
 

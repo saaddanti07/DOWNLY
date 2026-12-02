@@ -24,4 +24,4 @@ USER downly
 EXPOSE 8000
 # One process: jobs, capacity limits and rate-limit buckets are intentionally in memory.
 # Forwarded headers are parsed ONLY by our explicit trusted-proxy policy.
-CMD ["sh", "-c", "exec python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-access-log --no-proxy-headers"]
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --timeout-graceful-shutdown 15 --no-access-log --no-proxy-headers"]

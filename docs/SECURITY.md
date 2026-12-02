@@ -58,7 +58,7 @@ Direct literal IPv6 source URLs are conservatively rejected by URL syntax policy
 
 Metadata bytes are a **wire** budget; worker address-space limits also bound decompression/parsing overhead on Linux. Linux resource limits are additional to the parent's hard timeout, not a complete container isolation mechanism. Failed/timeout workers are terminated and awaited. Limits can cause a source to fail even when it is otherwise public and authorized. Size/processing failures are not replaced by demo results.
 
-The actual download response must declare a positive size within policy. Streaming enforces byte limits regardless of metadata. Invalid/oversized/unknown-size formats are excluded. Once headers are sent, an upstream error necessarily aborts the stream; clients must treat interruption as failure, not a complete file. The browser buffers a completed blob before saving, so choose a file limit suitable for mobile memory.
+The actual download response must declare a positive size within policy. Streaming enforces byte limits regardless of metadata. Invalid/oversized/unknown-size formats are excluded. Once headers are sent, an upstream error necessarily aborts the stream; clients must treat interruption as failure, not a complete file. The browser no longer builds a full-video JavaScript blob. It uses an abortable staged file writer when supported, or the native download manager otherwise. Only the former has application-observable completion; a native handoff is never labeled as success. Native download managers may leave a partial temporary file after failures; that is not a completed media download.
 
 ## Rate limits and deployment topology
 
@@ -76,3 +76,15 @@ Limiter maps fail closed at 10,000 active client/category buckets. Expired entri
 ## Before exposing publicly
 
 Test real authorized samples from your deployment network, rejected/private/oversized inputs, upstream redirects, job expiry, concurrent requests, interrupted downloads, and cold starts. Update dependencies through reviewed changes and re-run tests. Obtain appropriate legal/security review and replace placeholder contact details. This document describes implemented defenses and known constraints, not a guarantee of perfect security or platform availability.
+
+## Final-audit hardening
+
+- Native DNS work is bounded independently of async timeouts: four request/format-check workers with no unbounded waiting queue, plus eight process-wide native lookup leases shared with proxy DNS calls. A timed-out libc lookup cannot be interrupted portably and retains its lease until the OS returns. Saturation fails closed with 503 rather than admitting endless replacement work.
+- NAT64 translation ranges and special address allocations are explicitly excluded independently of Python patch-level `ipaddress` tables. DNS-to-sockaddr pinning and all existing private-IP restrictions remain in force.
+- A process-wide 32-request API admission ceiling (configurable) supplements per-client limits, transfer limits and analysis-worker limits; real GET health remains available. Expired jobs retain their worker lease until cancellation cleanup actually finishes. Shutdown joins tracked analysis and transfer tasks.
+- Proxy teardown closes owned client/upstream sockets immediately and stops its listener off the event loop. Native DNS system calls can outlive proxy cancellation, but their global admission is bounded.
+- Ambiguous/duplicate/invalid Content-Length, transfer-encoding/partial responses, compressed responses, mismatched MIME/container, nonfinite/ill-typed metadata, and unexpected status codes fail closed. MIME and filenames are canonical server choices, not upstream-supplied strings. No increase to the payload size limit; the separate wire allowance scales slightly for TLS overhead at the largest configured file sizes.
+- Streaming verifies exact payload length, keeps at most bounded chunks plus a one-byte EOF guard, and releases connections/slots even before first iteration or during slow-client sends. Duplicate transfers of the same job/format receive 409.
+- `Cache-Control: no-store`, nosniff and no-referrer cover early API errors and CORS responses. Production adds HSTS and anti-framing plus a limited CSP; CORS origin configuration rejects wildcards/credentials/paths, and invalid environment names fail startup rather than accidentally enabling development docs. The CSP is deliberately not a complete script/style allowlist, to preserve existing styles and locale bootstrapping.
+
+These are application defenses and regression tests, not a formal penetration test or a claim that all resource exhaustion attacks are solved. See AUDIT.md for evidence and outstanding real-device, upstream and deployment checks.
