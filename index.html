@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#04050d" />
+    <meta name="color-scheme" content="dark" />
+    <title>DOWNLY — Download videos. Simply and quickly.</title>
+    <meta
+      name="description"
+      content="DOWNLY — Your simple destination for authorized video downloads. Paste a link from TikTok, Instagram, Facebook or YouTube."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="DOWNLY" />
+    <meta property="og:title" content="DOWNLY — Download videos. Simply and quickly." />
+    <meta
+      property="og:description"
+      content="Your simple destination for authorized video downloads."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <script>
+      // Apply the saved language before first paint so the page never flashes the wrong direction.
+      (function () {
+        try {
+          var query = new URLSearchParams(window.location.search).get('lang');
+          var stored = window.localStorage.getItem('downly.locale');
+          var lang =
+            query === 'ar' || query === 'en'
+              ? query
+              : stored === 'ar' || stored === 'en'
+                ? stored
+                : (navigator.language || '').toLowerCase().indexOf('ar') === 0
+                  ? 'ar'
+                  : 'en';
+          document.documentElement.lang = lang;
+          document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+        } catch (error) {
+          /* storage unavailable — keep the default */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <p style="padding: 2rem; color: #e2e8f0; font-family: system-ui, sans-serif">
+        DOWNLY needs JavaScript enabled to run. / يحتاج DOWNLY إلى تفعيل JavaScript.
+      </p>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,84 @@
+# Deploy DOWNLY to Render
+
+The included **Docker deployment serves the existing frontend and FastAPI on the same origin**. Do not deploy only `dist/`: Analyze and Download require the Python service.
+
+## 1. Prepare
+
+- Ensure the repository containing these files is available to your Render account.
+- Run the frontend and backend checks listed in README.md.
+- Replace `hello@downly.example`, review both policy translations, and establish a real contact/copyright process before public launch.
+- Review hosting costs/bandwidth, platform terms, permissions, service region, and resource limits. Platform availability may differ by hosting region/IP; no login/DRM/restriction bypass is supported.
+
+## 2. Create the service
+
+### Blueprint (recommended)
+
+1. In Render, choose **New → Blueprint** and select this repository and the branch containing this implementation.
+2. Render reads `render.yaml`, which creates one Docker Web Service with `/api/health` as its health check.
+3. Review/approve the plan before provisioning. The supplied blueprint uses the starter plan and low concurrency; adjust resources/limits to your workload and Render's current plan offerings.
+4. Deploy. The multi-stage Dockerfile runs `npm ci && npm run build`, installs `backend/requirements.txt`, and starts a non-root Python process serving the built site.
+
+### Manual Web Service
+
+1. Choose **New → Web Service**, connect the repository, and select **Docker** as the runtime.
+2. Use repository root as the build context and `./Dockerfile` as the Dockerfile path. Do not set a `backend` root directory for this combined build.
+3. Keep **one instance**. The Docker CMD already uses one worker, binds to `0.0.0.0`, and reads Render's `PORT` environment variable.
+4. Set Health Check Path to `/api/health`.
+5. Set the environment values below. Do not override the Docker command with a multi-worker/autoscaling configuration.
+
+## 3. Environment
+
+The Dockerfile already defaults to production/same-origin serving; set or verify:
+
+```dotenv
+DOWNLY_ENVIRONMENT=production
+DOWNLY_SERVE_FRONTEND=true
+DOWNLY_CORS_ORIGINS=[]
+DOWNLY_TRUSTED_PROXY_CIDRS=[]
+DOWNLY_MAX_CONCURRENT_ANALYSES=1
+DOWNLY_MAX_CONCURRENT_DOWNLOADS=2
+DOWNLY_MAX_FILE_BYTES=104857600
+DOWNLY_ANALYSIS_TIMEOUT_SECONDS=45
+```
+
+Optional settings and valid ranges are defined in `backend/app/config.py`, with a full example in `.env.example`. Render environment variables override `.env`; no `.env` file needs to be uploaded or committed. No API keys are required. Never put backend secrets in `VITE_*`, JavaScript, build arguments, source-control files or frontend configuration.
+
+`DOWNLY_BACKEND_URL` is **only a local Vite proxy setting**. It is unnecessary on Render because the API and frontend share an origin. The browser always calls relative `/api/...` paths.
+
+### Reverse-proxy rate limits
+
+`DOWNLY_TRUSTED_PROXY_CIDRS=[]` is intentionally safe: arbitrary client forwarding headers are ignored. On Render, requests may therefore share an ingress-proxy client bucket. For distinct client budgets, first establish the **actual ingress CIDRs** for your service/topology using platform documentation/support, then configure those ranges as a JSON array. Do not invent ranges or use `0.0.0.0/0` / `::/0`. Keep `--no-proxy-headers`; application middleware performs its own trusted-hop parsing. Verify spoofed X-Forwarded-For cannot change a direct client's identity. See SECURITY.md.
+
+## 4. Verify the deployment
+
+Using the real service origin printed by Render:
+
+1. Open `/api/health`: expect HTTP 200 and actual service status. Production `/api/docs` is intentionally disabled.
+2. Open `/`: verify the existing DOWNLY UI, styles/fonts, English/Arabic switch, mobile menu, and same-origin requests.
+3. Submit malformed URLs, localhost/private IPs, unsupported platforms, and a missing permission confirmation: expect meaningful errors, never a download option.
+4. Analyze a real public video that you own or have explicit download permission for. Inspect `/api/analyze` returning 202 and actual `/api/jobs/{id}` progress.
+5. If analysis succeeds, request the returned `/api/download-options?job_id=...` and download an eligible real file. Check the file bytes, size and playback. Also test expiry, oversized content, and interrupted transfers.
+6. If the provider requires login, blocks the hosting IP, offers only segmented/protected content, or extraction fails, the honest outcome is an error/no eligible formats. Do not add cookies, challenge solvers, fabricated results, or restriction bypasses to make a smoke test appear successful.
+
+A live upstream attempt in this development sandbox returned an access/network error, so successful platform downloads **still need verification from your Render environment**. The Docker recipe was supplied and production same-origin serving is testable locally; no Render account deployment is performed automatically by this coding task.
+
+## Operations
+
+- **One worker, one instance:** jobs, short-lived results, capacity counters and rate limits are in memory. Restart/redeploy clears them; users must analyze again. Before horizontal scaling, introduce a shared store, queue, distributed limits and durable job coordination.
+- **Memory:** Linux workers have a 384 MiB address-space cap (not a preallocation). The parent also needs memory for dependencies and network buffers. Monitor actual usage and lower concurrency/metadata limits or choose a larger plan if needed. Do not assume unlimited memory or bandwidth.
+- **Storage:** no persistent disk is needed; no media is permanently stored. Files pass through the server to the browser, which buffers a complete blob for saving. Large transfers consume outbound bandwidth and may incur costs.
+- **Logging/privacy:** the Docker start command disables Uvicorn access logs. Audit Render/edge/provider logs and retention separately; capability URLs and source URLs must not be logged in custom telemetry. Never log raw provider errors or request bodies.
+- **Timeouts/proxies:** ensure ingress timeouts support configured transfers. A platform or ingress disconnect can abort a stream even below application limits. The UI reports failure rather than saving a partial blob.
+- **Dependency maintenance:** `yt-dlp` platform extractors change frequently. Update its pinned version deliberately, run security/contract tests, and re-test permitted real sources. The application never self-updates dependencies at runtime.
+- **Health is liveness only:** a green health check does not imply any platform is reachable or that content is authorized/downloadable.
+- **TLS and network:** use Render's HTTPS URL. Add infrastructure egress controls and edge-level abuse protection where available. Do not expose the internal loopback egress proxy or enable unreviewed extractor plugins/network backends.
+
+## Local Docker check (optional)
+
+```sh
+docker build -t downly .
+docker run --rm -p 8000:8000 --env-file .env \
+  -e DOWNLY_SERVE_FRONTEND=true -e DOWNLY_ENVIRONMENT=production downly
+```
+
+Docker must be available locally. The project can also be tested without Docker using the production-style command in README.md. No successful container build or Render deployment is implied until you run and verify it in that environment.

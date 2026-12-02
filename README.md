@@ -1,1 +1,148 @@
-# DOWNLY
+# DOWNLY · Phase 2
+
+**Download videos. Simply and quickly.**
+
+The existing premium React/TypeScript interface, now connected to a real **FastAPI REST backend**. The visual design, responsive sections, English LTR and Arabic RTL remain intact.
+
+## What is connected
+
+- Analyze Link submits the URL and an explicit ownership/permission confirmation.
+- The backend starts a bounded, asynchronous `yt-dlp` metadata extraction job.
+- The frontend polls actual job status and displays real errors or available formats.
+- Download options reference working backend routes, not fabricated or exposed CDN URLs.
+- Downloads are streamed through size/time-limited backend transfers. No media is saved to disk; the browser creates a local save only after receiving the file.
+
+**Public availability is not proof of permission.** The service requires the user's rights confirmation; it does not independently verify ownership or licensing. Only use it for content you own or have permission to download, in accordance with platform terms and applicable law.
+
+### Intentional limitations
+
+Only publicly accessible, non-DRM, standalone MP4/WebM/MOV files **with audio** and a known/reported size within the configured limit are eligible. Missing sizes are probed with a real HEAD request; if size cannot be established, the format is excluded. The download route checks the actual response length again and enforces the byte limit during streaming.
+
+There is **no login, cookie import, password collection, geo-bypass, DRM removal, challenge solving, external JS runtime, track merging, or segmented-stream download**. Age-gated, private, subscription-only, live, or otherwise restricted sources fail. Platforms may block server access or offer no eligible formats, including for public videos. Listing a platform is not a guarantee that a particular link can be analyzed or downloaded. Nothing falls back to simulated results.
+
+## Local setup
+
+Requirements: **Python 3.11+**, **Node.js 22.12+**, npm. Linux is recommended for the worker's resource limits (the provided deployment image uses Linux).
+
+From the repository root:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements-dev.txt
+npm ci
+cp .env.example .env
+```
+
+Windows activation: `.venv\Scripts\activate`. Linux resource-limit behavior must also be checked on the target Linux deployment.
+
+Terminal 1 (virtual environment activated):
+
+```sh
+npm run dev:api
+```
+
+Terminal 2:
+
+```sh
+npm run dev
+```
+
+Open the Vite URL, normally `http://localhost:5173`. The browser uses relative `/api` URLs; Vite proxies them to the backend on port 8000. No browser code calls `localhost` to reach a separate service. For a different backend port, set the **server-only** `DOWNLY_BACKEND_URL` in `.env` and restart Vite.
+
+- API health: `http://localhost:8000/api/health`
+- Development API docs: `http://localhost:8000/api/docs`
+- No API keys are required. Never put secrets in frontend code or `VITE_*` variables.
+- Clipboard access depends on HTTPS/localhost and browser permission; manual paste remains available.
+- The preview/dev servers listen on all interfaces for hosted development. Keep development servers on trusted networks.
+
+## Tests and checks
+
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm run format:check
+npm run build
+
+# With the virtual environment activated:
+python -m pytest -c backend/pyproject.toml backend/tests
+ruff check backend
+ruff format --check backend
+```
+
+`npm run test:watch` and `npm run format` are also available. Backend dependencies are pinned in `backend/requirements.txt`; development dependencies are in `backend/requirements-dev.txt`.
+
+Tests include URL policy, DNS pinning/rebinding defenses, proxy redirects and authentication, limits, permission checks, actual worker startup/failure, job lifecycle, streaming contracts, client polling/cancellation, format-response validation, and translation parity. Controlled test fixtures/mocked transports exist **only in tests**, not in the running service.
+
+This sandbox can run the servers, health checks, security checks and UI/API integration. A live upstream analysis attempt returned a genuine access/network error; **successful public-platform extraction and downloading have not been verified here**. Test with authorized source URLs from the target deployment network before launch. Passing unit tests is not a platform-availability guarantee or a full security/accessibility audit.
+
+## Production / Render
+
+See **[Render deployment instructions](docs/DEPLOYMENT.md)**. `Dockerfile` and `render.yaml` deploy the built frontend and API on **one origin**, without CORS or frontend API secrets.
+
+For a local production-style run:
+
+```sh
+npm run build
+# With the virtual environment activated, from the repository root:
+DOWNLY_SERVE_FRONTEND=true DOWNLY_ENVIRONMENT=production \
+  python -m uvicorn app.main:app --app-dir backend \
+  --host 0.0.0.0 --port 8000 --workers 1 --no-access-log --no-proxy-headers
+```
+
+Use **one process and one instance** with the current in-memory job store and limiter. Jobs expire (10 minutes by default), and restart/redeployment invalidates all jobs. Horizontal scaling requires a shared job/result store, distributed rate limits, and a worker queue first. No autoscaling is configured.
+
+## API and security
+
+- **[API contracts and errors](docs/API.md)**
+- **[Security design, limits and operational caveats](docs/SECURITY.md)**
+
+Configuration is environment-based; `.env.example` lists every supported setting. The backend reads `.env` relative to the working directory, so run commands from the repository root. Environment variables override the file.
+
+Defaults: 100 MiB/file, 30-minute source duration, 45-second extraction, 16 MiB extractor wire traffic, 120-second download deadline, 2 concurrent analyses, 3 concurrent downloads, and 200 retained jobs. The Render starter blueprint conservatively reduces concurrency to 1 analysis / 2 downloads. Worker memory/CPU are additionally bounded on Linux. Health is a liveness check, not a test of upstream platforms.
+
+## Structure
+
+```text
+backend/
+  app/
+    main.py              FastAPI endpoints and download streaming
+    config.py            Typed environment-based configuration
+    security.py          URL validation, public-IP policy, pinned DNS connections
+    egress.py            Authenticated, bounded internal egress proxy
+    extract_worker.py    Isolated yt-dlp subprocess; no media downloads
+    extractor.py         Extraction orchestration and eligible-format filtering
+    http_client.py       Cookie-rejecting clients and bounded redirects
+    jobs.py              Bounded, expiring asynchronous jobs
+    middleware.py        Request-size/rate limits and trusted-proxy IP handling
+    errors.py            Safe, structured error codes/messages
+  tests/                 Backend/security/contract tests
+  requirements.txt
+  requirements-dev.txt
+src/
+  components/            Existing reusable UI, sections, illustrations and layouts
+    analyzer/            URL form, status views and real download controls
+  hooks/                 Abortable analyzer flow, state reducer, UI helpers
+  services/analyzer.ts   Real typed REST client, polling and download handling
+  i18n/                  English/Arabic content and locale provider
+  config/                Site and platform metadata
+  lib/                   Immediate client-side checks (not a security boundary)
+  styles/                Existing Tailwind theme, animations and RTL rules
+public/                  Favicon
+Dockerfile               Multi-stage frontend build and non-root Python runtime
+render.yaml              Single-service Render Blueprint
+```
+
+## Before public launch
+
+1. Test permitted media on each platform from the deployment region/IP. Expect restrictions to fail rather than trying to bypass them.
+2. Review operational limits, memory usage, outbound bandwidth and hosting costs.
+3. Configure **actual trusted ingress CIDRs** if using per-client limits behind a reverse proxy. Without them, the safe default limits the proxy's TCP peer address, so multiple users may share a bucket. Never trust arbitrary forwarded headers.
+4. Add infrastructure-level egress restrictions, edge abuse controls and monitoring before exposing a high-traffic service.
+5. Replace the placeholder `hello@downly.example` in `src/config/site.ts`; obtain legal review of both policy translations and configure a real copyright/contact process.
+6. Review host/provider logs and retention, dependencies, platform terms and any applicable privacy obligations. Keep `yt-dlp` updated through reviewed, tested dependency changes, not automatic runtime updates.
+
+## Assets
+
+Custom inline SVG logo and illustrations; CC0 Simple Icons platform glyphs; Lucide icons; locally bundled Inter, Sora and IBM Plex Sans Arabic fonts. Upstream assets retain their licenses. Platform names and marks belong to their owners; DOWNLY is not affiliated with or endorsed by those platforms.
