@@ -34,3 +34,13 @@ def app():
 def client(app):
     with TestClient(app) as client:
         yield client
+
+
+@pytest.fixture
+def transport_permission(monkeypatch):
+    """Explicit permission stand-in for old transport-only tests, never autouse."""
+
+    async def permit(*args):
+        return None
+
+    monkeypatch.setattr("app.main.reauthorize", permit)

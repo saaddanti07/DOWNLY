@@ -63,3 +63,11 @@ export function getPlatform(id: PlatformId): Platform {
   }
   return platform;
 }
+
+/** Fixed official destinations, never arbitrary URLs from error text. */
+export const officialAlternatives: Record<PlatformId, string> = {
+  youtube: 'https://studio.youtube.com/',
+  tiktok: 'https://www.tiktok.com/',
+  instagram: 'https://accountscenter.instagram.com/info_and_permissions/',
+  facebook: 'https://accountscenter.facebook.com/info_and_permissions/',
+};

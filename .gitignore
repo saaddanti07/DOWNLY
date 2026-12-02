@@ -28,3 +28,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+
+# Operator-only rights grants / signed original media URLs
+.private/

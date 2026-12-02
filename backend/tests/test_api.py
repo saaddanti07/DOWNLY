@@ -9,7 +9,7 @@ from app.config import Settings
 from app.errors import ApiError
 from app.main import create_app
 
-URL = "https://www.youtube.com/watch?v=fixture"
+URL = "https://www.youtube.com/watch?v=Abcdef_12-3"
 # Contract data only; not an alternative production extractor or demo endpoint.
 INFO = {
     "title": "Contract fixture",
@@ -103,11 +103,13 @@ def wait_for_job(client, job_id):
     pytest.fail("job failed to settle")
 
 
-def test_full_job_and_real_stream_route_contract(client, public_dns, monkeypatch):
+def test_full_job_and_real_stream_route_contract(
+    client, public_dns, monkeypatch, transport_permission
+):
     async def fixture_extract(url, settings):
         return INFO
 
-    monkeypatch.setattr("app.jobs.extract", fixture_extract)
+    monkeypatch.setattr("app.jobs.analyze", fixture_extract)
     response = client.post("/api/analyze", json={"url": URL, "authorized": True})
     assert response.status_code == 202
     job_id = response.json()["jobId"]
@@ -141,11 +143,11 @@ def test_full_job_and_real_stream_route_contract(client, public_dns, monkeypatch
     assert client.app.state.jobs.downloads == 0
 
 
-def test_extractor_errors_are_real_job_failures(client, public_dns, monkeypatch):
+def test_integration_errors_are_real_job_failures(client, public_dns, monkeypatch):
     async def fail(url, settings):
         raise ApiError("restricted_content", 403)
 
-    monkeypatch.setattr("app.jobs.extract", fail)
+    monkeypatch.setattr("app.jobs.analyze", fail)
     job_id = client.post("/api/analyze", json={"url": URL, "authorized": True}).json()["jobId"]
     result = wait_for_job(client, job_id)
     assert result["status"] == "failed"
@@ -158,7 +160,7 @@ def test_job_not_ready_expiry_and_unknown_id(client, public_dns, monkeypatch):
     async def slow(url, settings):
         await asyncio.sleep(60)
 
-    monkeypatch.setattr("app.jobs.extract", slow)
+    monkeypatch.setattr("app.jobs.analyze", slow)
     job_id = client.post("/api/analyze", json={"url": URL, "authorized": True}).json()["jobId"]
     assert client.get("/api/download-options", params={"job_id": job_id}).status_code == 409
     client.app.state.jobs.items[job_id].expires = time.monotonic() - 1
@@ -171,7 +173,7 @@ def test_analysis_capacity(client, public_dns, monkeypatch):
     async def slow(url, settings):
         await asyncio.sleep(60)
 
-    monkeypatch.setattr("app.jobs.extract", slow)
+    monkeypatch.setattr("app.jobs.analyze", slow)
     for _ in range(2):
         assert client.post("/api/analyze", json={"url": URL, "authorized": True}).status_code == 202
     response = client.post("/api/analyze", json={"url": URL, "authorized": True})
@@ -204,11 +206,11 @@ def test_cors_not_wildcard(client):
     assert "access-control-allow-origin" not in response.headers
 
 
-def test_download_rechecks_content_length(client, public_dns, monkeypatch):
+def test_download_rechecks_content_length(client, public_dns, monkeypatch, transport_permission):
     async def fixture_extract(*args):
         return INFO
 
-    monkeypatch.setattr("app.jobs.extract", fixture_extract)
+    monkeypatch.setattr("app.jobs.analyze", fixture_extract)
     job_id = client.post("/api/analyze", json={"url": URL, "authorized": True}).json()["jobId"]
     wait_for_job(client, job_id)
 

@@ -1,13 +1,13 @@
 # Security model and operational limits
 
-This is a restrictive public-source utility, not an authenticated social-media client, rights-verification service, or access-control bypass tool.
+This is an explicitly authorized public-original utility, not an authenticated social-media client, independent legal rights-verification service, or access-control bypass tool. **Phase 3 no longer calls platform-page extraction/yt-dlp from jobs or HTTP routes.** Four adapters and an operator-controlled original-file catalog replace that path; see [the integration trust boundary](PLATFORM_INTEGRATIONS.md). Any legacy worker-specific descriptions below apply only to retained regression code, not the active production path.
 
 ## Inbound policy
 
 - Strict JSON models; unknown fields rejected. No password, cookie, browser-profile, arbitrary headers, extractor arguments, or API-key input fields.
 - HTTP/HTTPS only. No URL userinfo, control characters, backslashes, nonstandard ports, or local hostnames. Platform detection uses exact domains or a dot-delimited subdomain suffix.
 - Input syntax/public-DNS validation does not imply content existence, permission, or a downloadable format.
-- Permission must be explicitly confirmed before analysis. False confirmation is prohibited, but the application cannot independently establish ownership or license terms.
+- Permission must be confirmed before analysis, but that checkbox is not a grant. A trusted operator must independently verify and provision a current public original-file grant; malformed/missing/expired/ambiguous grants deny access. No public grant-upload endpoint exists.
 - 8 KiB JSON body cap is enforced before parsing, including chunked bodies.
 - Same-origin browser API calls; CORS is closed by default and never enables credentials. Do not configure wildcard origins for production.
 - Titles and messages are rendered as escaped React text, never HTML. Download routes/IDs and format types are validated by the frontend at runtime.
@@ -16,7 +16,7 @@ This is a restrictive public-source utility, not an authenticated social-media c
 
 1. Submitted URLs have a supported platform hostname. All DNS answers must be globally routable; any mixed public/private answer rejects the request.
 2. Private, loopback, link-local (including cloud metadata), unspecified, reserved, multicast, shared-address-space and IPv4-mapped/transition addresses are excluded.
-3. Actual extraction and transfer connections go through a **private, authenticated, per-operation egress proxy** bound only to loopback. It is not an API route or an exposed open proxy.
+3. Original accessibility probes and transfer connections go through a **private, authenticated, per-operation egress proxy** bound only to loopback. It is not an API route or an exposed open proxy.
 4. For every new outbound connection the proxy resolves the destination, validates **all** answers, and connects to a validated **sockaddr** directly. There is no second name lookup between the check and connect. All redirects must pass through the same policy.
 5. HTTP forwarding is parsed by the proxy; HTTPS uses a validated, pinned CONNECT tunnel on port 443, preserving upstream TLS certificate verification. Plain HTTP is limited to port 80. Arbitrary CONNECT ports are denied.
 6. The worker's Python socket guard permits direct TCP connections only to its assigned proxy port. Plugins, external processes, remote components, JS runtimes, cookie jars, `.netrc`, browser-cookie imports and user-site/PYTHONPATH are disabled or excluded. The subprocess receives a minimal environment, then clears it, rather than inheriting deployment secrets.
@@ -30,7 +30,7 @@ Direct literal IPv6 source URLs are conservatively rejected by URL syntax policy
 
 - No social account login or user/session cookie import. Anonymous upstream Set-Cookie values are rejected too. Requests cannot supply authorization/cookie headers.
 - No DRM-capable formats, geo-bypass, challenge solvers, external JS runtimes, merging, manifests, live sources or separate-track downloads.
-- Public source/CDN HTTP requests do not establish permission. Rights remain the user's responsibility; respect source/provider restrictions.
+- Public source/original HTTP requests do not establish permission. Operator rights references/expiry and public audience are required. Grants are checked again before downloads; there is no platform-account authorization or private/per-user grant support. Operators must keep approved originals immutable and are responsible for legal verification.
 - No permanent media files, metadata cache, browser-cookie files, or extraction configs are written. Linux workers cannot write regular output files through the extraction path.
 - Short-lived jobs contain source URLs, metadata and CDN URLs in process memory; they expire from creation (default 600 seconds, with a cleanup sweep every 5 seconds) or vanish on restart.
 - High-entropy job IDs are bearer capabilities. There is no public job listing. This avoids enumeration; it is **not user-account authorization**. Do not share or log these IDs.
@@ -88,3 +88,11 @@ Test real authorized samples from your deployment network, rejected/private/over
 - `Cache-Control: no-store`, nosniff and no-referrer cover early API errors and CORS responses. Production adds HSTS and anti-framing plus a limited CSP; CORS origin configuration rejects wildcards/credentials/paths, and invalid environment names fail startup rather than accidentally enabling development docs. The CSP is deliberately not a complete script/style allowlist, to preserve existing styles and locale bootstrapping.
 
 These are application defenses and regression tests, not a formal penetration test or a claim that all resource exhaustion attacks are solved. See AUDIT.md for evidence and outstanding real-device, upstream and deployment checks.
+
+## Phase 3 original-file boundary
+
+Catalog files are operator-only, bounded to 1 MiB/1,000 strict records, read off the event loop and never served by the API. Only reviewed title/duration metadata is returned; byte length is measured via HEAD. Rights references, catalog paths and signed original URLs are not returned. Store the catalog outside source control/frontend; protect its write permissions and use atomic replacement. The operator is trusted to attest actual original, standalone non-DRM media and public distribution rights. MIME/length checks do not independently establish copyright or codecs.
+
+Only independent approved HTTPS original hosts are allowed. Each redirect hop must remain HTTPS/on an exact approved host and cannot be a recognized platform host, in addition to the existing DNS-pinned SSRF policy. No arbitrary client URL can select original hosting. Catalog grant removal/expiry or a changed original URL prevents new downloads even from already-succeeded jobs; admitted streams and already-saved files cannot be recalled. Job expiry is checked again after asynchronous reauthorization.
+
+No official API connector, OAuth/account tokens, cookie import, watermark removal or platform scraping fallback is implemented. Capabilities explicitly distinguish URL recognition, configuration presence and per-content permission. Future official connectors require reviewed scopes/terms, secure server-side tokens/account binding and tests before capabilities may enable them.

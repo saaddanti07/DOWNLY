@@ -138,7 +138,7 @@ async def test_whole_response_deadline_includes_slow_client_send():
 
 
 @pytest.fixture
-def completed_job(app):
+def completed_job(app, transport_permission):
     job = Job(
         "a" * 43,
         "https://youtube.com/watch?v=fixture",

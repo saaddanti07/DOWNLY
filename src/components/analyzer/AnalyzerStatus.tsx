@@ -37,6 +37,7 @@ interface AnalyzerStatusProps {
   /** Set when the browser refused clipboard access. */
   clipboardBlocked: boolean;
   result: AnalyzedVideo | null;
+  officialAlternative?: { url: string; explanation: string };
 }
 
 /**
@@ -50,6 +51,7 @@ export function AnalyzerStatus({
   submitted,
   clipboardBlocked,
   result,
+  officialAlternative,
 }: AnalyzerStatusProps) {
   const { t } = useTranslation();
   const view: StatusView = panel === 'empty' && clipboardBlocked ? 'notice' : panel;
@@ -118,6 +120,19 @@ export function AnalyzerStatus({
             <p className="mt-0.5 text-sm leading-relaxed text-pretty text-rose-200/90">
               {errorMessage}
             </p>
+            {officialAlternative && (
+              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                {officialAlternative.explanation}{' '}
+                <a
+                  href={officialAlternative.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-brand-300 underline underline-offset-4"
+                >
+                  {t('analyzer.officialAlternative')}
+                </a>
+              </p>
+            )}
           </div>
         </div>
       )}

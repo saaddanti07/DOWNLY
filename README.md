@@ -1,4 +1,4 @@
-# DOWNLY · Phase 2
+# DOWNLY · Phase 3
 
 **Download videos. Simply and quickly.**
 
@@ -7,22 +7,24 @@ The existing premium React/TypeScript interface, now connected to a real **FastA
 ## What is connected
 
 - Analyze Link submits the URL and an explicit ownership/permission confirmation.
-- The backend starts a bounded, asynchronous `yt-dlp` metadata extraction job.
+- Four independent platform adapters validate content URL shapes and run bounded, asynchronous authorization/accessibility jobs.
+- With no authorized integration configured, analysis fails clearly and offers official platform tools. Public-platform scraping/downloading is not enabled.
+- An optional operator-reviewed catalog supports creator-/licensor-provided originals on approved independent HTTPS hosting; public download grants, expiry and actual HEAD/GET access are checked.
 - The frontend polls actual job status and displays real errors or available formats.
 - Download options reference working backend routes, not fabricated or exposed CDN URLs.
 - Downloads are streamed through size/time-limited backend transfers. No media is saved to server disk. The browser uses a staged streaming file writer when available or its native download manager; no full-video JavaScript blob is allocated. Native handoff is not represented as verified completion.
 
-**Public availability is not proof of permission.** The service requires the user's rights confirmation; it does not independently verify ownership or licensing. Only use it for content you own or have permission to download, in accordance with platform terms and applicable law.
+**Public availability is not proof of permission.** The user's checkbox alone never grants a download. An operator must verify and provision an explicit public-distribution grant for each original. No official API/OAuth provider is implemented or configured; the authorized-original workflow is separate from platform APIs. See **[supported operations, adapter contracts and setup](docs/PLATFORM_INTEGRATIONS.md)**.
 
 ### Intentional limitations
 
-Only publicly accessible, non-DRM, standalone MP4/WebM/MOV files **with audio** and a known/reported size within the configured limit are eligible. Missing sizes are probed with a real HEAD request; if size cannot be established, the format is excluded. The download route checks the actual response length again and enforces the byte limit during streaming.
+Only explicitly granted public originals, non-DRM standalone MP4/WebM/MOV files **with audio**, are eligible. A real HEAD request must establish accessibility, allowed MIME and positive size within policy; the metadata title/duration must come from the reviewed creator catalog. The download route checks the actual response length again and enforces the byte limit during streaming.
 
 There is **no login, cookie import, password collection, geo-bypass, DRM removal, challenge solving, external JS runtime, track merging, or segmented-stream download**. Age-gated, private, subscription-only, live, or otherwise restricted sources fail. Platforms may block server access or offer no eligible formats, including for public videos. Listing a platform is not a guarantee that a particular link can be analyzed or downloaded. Nothing falls back to simulated results.
 
 ## Local setup
 
-Requirements: **Python 3.11+**, **Node.js 22.12+**, npm. Linux is recommended for the worker's resource limits (the provided deployment image uses Linux).
+Requirements: **Python 3.11+**, **Node.js 22.12+**, npm. The provided deployment image uses Linux; platform extraction workers are not part of the active Phase 3 path.
 
 From the repository root:
 
@@ -34,7 +36,7 @@ npm ci
 cp .env.example .env
 ```
 
-Windows activation: `.venv\Scripts\activate`. Linux resource-limit behavior must also be checked on the target Linux deployment.
+Windows activation: `.venv\Scripts\activate`. Check limits and behavior on your actual deployment environment.
 
 Terminal 1 (virtual environment activated):
 
@@ -52,7 +54,7 @@ Open the Vite URL, normally `http://localhost:5173`. The browser uses relative `
 
 - API health: `http://localhost:8000/api/health`
 - Development API docs: `http://localhost:8000/api/docs`
-- No API keys are required. Never put secrets in frontend code or `VITE_*` variables.
+- No API keys are required. `/api/platforms` reports capabilities. No catalog means no downloadable results; configure only real reviewed originals as documented. Never put signed media URLs, rights documents or secrets in frontend code or `VITE_*` variables.
 - Clipboard access depends on HTTPS/localhost and browser permission; manual paste remains available.
 - The preview/dev servers listen on all interfaces for hosted development. Keep development servers on trusted networks.
 
@@ -75,7 +77,7 @@ ruff format --check backend
 
 Tests include URL policy, DNS pinning/rebinding defenses, proxy redirects and authentication, limits, permission checks, actual worker startup/failure, job lifecycle, streaming contracts, client polling/cancellation, format-response validation, and translation parity. Controlled test fixtures/mocked transports exist **only in tests**, not in the running service.
 
-This sandbox can run the servers, health checks, security checks and UI/API integration. A live upstream analysis attempt returned a genuine access/network error; **successful public-platform extraction and downloading have not been verified here**. Test with authorized source URLs from the target deployment network before launch. Passing unit tests is not a platform-availability guarantee or a full security/accessibility audit.
+This sandbox can run the servers, health checks, security checks and UI/API integration. The earlier Phase 2 platform attempt failed; Phase 3 no longer calls that extraction path. **No live creator-original download or official platform API access has been verified here**. Test real operator-approved originals from the target network before launch. Passing unit tests is not a platform-availability guarantee or a full security/accessibility audit.
 
 ## Production / Render
 
@@ -100,7 +102,7 @@ Use **one process and one instance** with the current in-memory job store and li
 
 Configuration is environment-based; `.env.example` lists every supported setting. The backend reads `.env` relative to the working directory, so run commands from the repository root. Environment variables override the file.
 
-Defaults: 100 MiB/file, 30-minute source duration, 45-second extraction, 16 MiB extractor wire traffic, 120-second download deadline, 2 concurrent analyses, 3 concurrent downloads, and 200 retained jobs. The Render starter blueprint conservatively reduces concurrency to 1 analysis / 2 downloads. Worker memory/CPU are additionally bounded on Linux. Health is a liveness check, not a test of upstream platforms.
+Defaults: 100 MiB/file, 30-minute source duration, 50-second analysis envelope (45 + 5), 120-second download deadline, 2 concurrent analyses, 3 concurrent downloads, and 200 retained jobs. Original accessibility HEAD probes have a 256 KiB wire budget; catalogs are limited to 1 MiB/1,000 entries. Legacy worker settings remain for regression coverage only. The Render starter blueprint conservatively reduces concurrency to 1 analysis / 2 downloads. No extraction worker is spawned by the active job path. Health is a liveness check, not a test of upstream platforms.
 
 ## Final Phase 2 audit
 
@@ -117,8 +119,9 @@ backend/
     config.py            Typed environment-based configuration
     security.py          URL validation, public-IP policy, pinned DNS connections
     egress.py            Authenticated, bounded internal egress proxy
-    extract_worker.py    Isolated yt-dlp subprocess; no media downloads
-    extractor.py         Extraction orchestration and eligible-format filtering
+    integrations/        Four adapters, registry and authorized-original catalog
+    extract_worker.py    Legacy isolated worker; NOT used by Phase 3 routes
+    extractor.py         Reused format filtering; legacy extraction tests only
     http_client.py       Cookie-rejecting clients and bounded redirects
     jobs.py              Bounded, expiring asynchronous jobs
     middleware.py        Request-size/rate limits and trusted-proxy IP handling
@@ -142,7 +145,7 @@ render.yaml              Single-service Render Blueprint
 
 ## Before public launch
 
-1. Test permitted media on each platform from the deployment region/IP. Expect restrictions to fail rather than trying to bypass them.
+1. Review/provision real authorized original-file grants and test from the deployment region/IP. Verify that unconfigured/ungranted/unsupported links fail and show official alternatives. Do not enable scraping to make a platform test succeed.
 2. Review operational limits, memory usage, outbound bandwidth and hosting costs.
 3. Configure **actual trusted ingress CIDRs** if using per-client limits behind a reverse proxy. Without them, the safe default limits the proxy's TCP peer address, so multiple users may share a bucket. Never trust arbitrary forwarded headers.
 4. Add infrastructure-level egress restrictions, edge abuse controls and monitoring before exposing a high-traffic service.

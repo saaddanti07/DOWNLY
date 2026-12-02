@@ -12,3 +12,6 @@ coverage
 *.log
 backend/tests
 backend/requirements-dev.txt
+
+# Operator-only rights grants / signed original media URLs
+.private/

@@ -1,5 +1,7 @@
 # Phase 2 final audit — DOWNLY
 
+> Historical Phase 2 report. Phase 3 supersedes the platform extraction path with four permission-gated adapters and authorized originals. See [current capabilities and limitations](PLATFORM_INTEGRATIONS.md); the test counts below are the Phase 2 audit run, not the latest Phase 3 totals.
+
 Audit date: 2026-12-02. Scope: existing React/TypeScript/Vite frontend and FastAPI backend; no redesign, paid provisioning, deployment, or restriction bypass. All work stays on `arena/4a34f0bd-downly`, targeting main. The earlier implementation PR #1 is already merged; this audit is a separate follow-up change.
 
 **Verdict:** ready for review and Phase 3 development; **not certified for unrestricted public production launch**. Authorized real-platform downloads, physical-device/browser acceptance, Docker build, deployment-region smoke tests, resource measurements under load, and launch policy/contact review remain release gates.

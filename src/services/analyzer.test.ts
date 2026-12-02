@@ -241,3 +241,29 @@ describe('audited transfer contracts (test-only network fixtures)', () => {
     expect(() => parseFormats([{ ...format, label: '' }], jobId)).toThrow(AnalyzerApiError);
   });
 });
+
+describe('platform integration refusals', () => {
+  it.each([
+    'integration_unavailable',
+    'permission_required',
+    'operation_not_supported',
+    'unsupported_url',
+    'content_unavailable',
+  ])('preserves %s from failed jobs without requesting download options', async (code) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(json({ jobId }))
+      .mockResolvedValueOnce(
+        json({
+          jobId,
+          status: 'failed',
+          error: { code, officialAlternativeUrl: 'https://studio.youtube.com/' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      analyzerService.analyze(sourceUrl, true, new AbortController().signal),
+    ).rejects.toMatchObject({ code });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});

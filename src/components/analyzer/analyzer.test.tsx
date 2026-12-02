@@ -11,9 +11,11 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DownloadOptions } from './DownloadOptions';
+import { UrlAnalyzer } from './UrlAnalyzer';
+import { officialAlternatives } from '@/config/platforms';
 import { useUrlAnalyzer } from '@/hooks/useUrlAnalyzer';
 import { I18nProvider } from '@/i18n/I18nProvider';
-import { analyzerService, type AnalyzedVideo } from '@/services/analyzer';
+import { AnalyzerApiError, analyzerService, type AnalyzedVideo } from '@/services/analyzer';
 
 // Deterministic component contracts only; not live platform success claims.
 const video: AnalyzedVideo = {
@@ -156,3 +158,49 @@ it('disables expired formats and exposes no actions for an empty list', () => {
   );
   expect(screen.queryByRole('button')).toBeNull();
 });
+
+it.each(['en', 'ar'] as const)(
+  'explains platform permission failures and offers official alternatives in %s',
+  async (lang) => {
+    document.documentElement.lang = lang;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
+    vi.spyOn(analyzerService, 'analyze').mockRejectedValue(
+      new AnalyzerApiError('permission_required'),
+    );
+    const urls = {
+      youtube: 'https://youtu.be/Abcdef_12-3',
+      tiktok: 'https://www.tiktok.com/@creator/video/123',
+      instagram: 'https://www.instagram.com/reel/AbCd12/',
+      facebook: 'https://www.facebook.com/watch/?v=123',
+    } as const;
+    for (const platform of Object.keys(urls) as (keyof typeof urls)[]) {
+      const { unmount, container } = render(
+        <I18nProvider>
+          <UrlAnalyzer />
+        </I18nProvider>,
+      );
+      fireEvent.change(container.querySelector('input[type="url"]')!, {
+        target: { value: urls[platform] },
+      });
+      fireEvent.click(screen.getByRole('checkbox'));
+      fireEvent.submit(container.querySelector('form')!);
+      const alternative = await screen.findByRole('link', {
+        name: lang === 'en' ? 'Open official tools' : 'فتح الأدوات الرسمية',
+      });
+      expect(alternative.getAttribute('href')).toBe(officialAlternatives[platform]);
+      expect(alternative.getAttribute('rel')).toContain('noopener');
+      expect(screen.getByRole('alert').textContent).toContain(
+        lang === 'en' ? 'No current download grant' : 'لا يوجد تصريح تنزيل',
+      );
+      expect(container.querySelector('a[download]')).toBeNull();
+      unmount();
+    }
+  },
+);

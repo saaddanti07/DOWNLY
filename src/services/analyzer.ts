@@ -1,6 +1,11 @@
 import { PLATFORM_IDS, type PlatformId } from '@/config/platforms';
 
 export const API_ERROR_CODES = [
+  'unsupported_url',
+  'integration_unavailable',
+  'operation_not_supported',
+  'permission_required',
+  'content_unavailable',
   'invalid_url',
   'unsupported_platform',
   'unsafe_url',
