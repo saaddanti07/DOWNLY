@@ -72,6 +72,8 @@ export function useUrlAnalyzer(): UrlAnalyzer {
   }, [cancel]);
 
   const submit = useCallback(async () => {
+    // Ref guard also covers two events arriving before React commits disabled state.
+    if (pending.current) return true;
     const validated = validateVideoUrl(state.value);
     if (!validated.ok) {
       dispatch({ type: 'submit_rejected' });

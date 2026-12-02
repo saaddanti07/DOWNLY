@@ -151,7 +151,7 @@ def test_extractor_errors_are_real_job_failures(client, public_dns, monkeypatch)
     assert result["status"] == "failed"
     assert result["error"]["code"] == "restricted_content"
     assert result["result"] is None
-    assert client.get("/api/download-options", params={"job_id": job_id}).status_code == 422
+    assert client.get("/api/download-options", params={"job_id": job_id}).status_code == 403
 
 
 def test_job_not_ready_expiry_and_unknown_id(client, public_dns, monkeypatch):

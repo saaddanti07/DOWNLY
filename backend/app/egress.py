@@ -5,13 +5,17 @@ connection (including redirects) revalidates DNS. Loopback listener is authentic
 never exposed by the web app. Bounded lifetime, connections, bytes and socket time.
 """
 
+import asyncio
 import base64
 import hmac
+import re
 import secrets
 import select
+import socket
 import socketserver
 import threading
 import time
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
@@ -25,12 +29,19 @@ class ProxyServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
     def verify_request(self, request, client_address):
         # Bound thread creation before dispatch, even for malformed local requests.
-        return self.guard.slots.acquire(blocking=False)
+        if not self.guard.slots.acquire(blocking=False):
+            return False
+        if not self.guard.track(request):
+            self.guard.untrack(request)
+            self.guard.slots.release()
+            return False
+        return True
 
     def process_request_thread(self, request, client_address):
         try:
             super().process_request_thread(request, client_address)
         finally:
+            self.guard.untrack(request)
             self.guard.slots.release()
 
     def handle_error(self, request, client_address):
@@ -50,7 +61,9 @@ class Handler(BaseHTTPRequestHandler):
     def authorized(self):
         guard = self.server.guard
         expected = "Basic " + base64.b64encode(("downly:" + guard.token).encode()).decode()
-        if not hmac.compare_digest(self.headers.get("Proxy-Authorization", ""), expected):
+        if not hmac.compare_digest(
+            self.headers.get("Proxy-Authorization", "").encode("utf-8"), expected.encode()
+        ):
             self.send_error(407)
             return False
         with guard.lock:
@@ -65,11 +78,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             # Reject userinfo, paths, encoded hosts and ports other than TLS.
-            if self.path.count(":") != 1 or not self.path.endswith(":443"):
+            if not re.fullmatch(r"[A-Za-z0-9.-]+:443", self.path):
                 raise ApiError("unsafe_url")
             url = clean_url("https://" + self.path)
             host = urlsplit(url).hostname
-            with connect_public(host, 443, self.server.guard.socket_timeout) as remote:
+            with self.server.guard.remote(host, 443) as remote:
                 self.send_response(200, "Connection established")
                 self.end_headers()
                 self.relay(remote, tunnel=True)
@@ -99,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 <= length <= 65536:
                 raise ApiError("unsafe_url")
-            with connect_public(parts.hostname, 80, self.server.guard.socket_timeout) as remote:
+            with self.server.guard.remote(parts.hostname, 80) as remote:
                 path = parts.path + ("?" + parts.query if parts.query else "")
                 remote.sendall(
                     f"{self.command} {path} HTTP/1.0\r\nHost: {parts.hostname}\r\nConnection: close\r\n".encode()
@@ -161,6 +174,33 @@ class GuardedProxy:
         self.connections = 0
         self.closed = False
         self.blocked_code = None
+        self.sockets: set[socket.socket] = set()
+
+    def track(self, sock):
+        with self.lock:
+            if self.closed or time.monotonic() >= self.deadline:
+                sock.close()
+                return False
+            self.sockets.add(sock)
+            return True
+
+    def untrack(self, sock):
+        with self.lock:
+            self.sockets.discard(sock)
+
+    @contextmanager
+    def remote(self, host, port):
+        remaining = min(self.socket_timeout, self.deadline - time.monotonic())
+        if remaining <= 0:
+            raise ApiError("processing_timeout")
+        remote = connect_public(host, port, remaining)
+        if not self.track(remote):
+            raise ApiError("processing_timeout")
+        try:
+            yield remote
+        finally:
+            self.untrack(remote)
+            remote.close()
 
     def consume(self, length):
         with self.lock:
@@ -181,7 +221,27 @@ class GuardedProxy:
         return self
 
     def __exit__(self, *args):
-        self.closed = True
+        with self.lock:
+            self.closed = True
+            sockets = list(self.sockets)
+            self.sockets.clear()
+        for sock in sockets:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            sock.close()
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=1)
+
+    async def __aenter__(self):
+        # Creation is synchronous/short; no await between acquiring the listener
+        # and entering the async context (cancellation cannot strand it).
+        return self.__enter__()
+
+    async def __aexit__(self, *args):
+        import anyio
+
+        with anyio.CancelScope(shield=True):
+            await asyncio.to_thread(self.__exit__, *args)

@@ -13,15 +13,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import Settings
+from .downloads import exact_stream, media_headers
 from .egress import GuardedProxy
 from .errors import ApiError
 from .http_client import open_public_stream, public_client
 from .jobs import Jobs
-from .middleware import LimitsMiddleware
+from .middleware import LimitsMiddleware, SecurityHeadersMiddleware, security_headers
+from .resolver import PublicResolver
 from .responses import ManagedStreamingResponse
-from .security import check_public_url, clean_url, detect_platform
+from .security import clean_url, detect_platform
 
 JobId = Annotated[str, ApiPath(pattern=r"^[A-Za-z0-9_-]{43}$")]
 
@@ -37,7 +40,8 @@ class AnalyzeRequest(UrlRequest):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    jobs = Jobs(settings)
+    resolver = PublicResolver()
+    jobs = Jobs(settings, resolver)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -53,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sweeper.cancel()
             await asyncio.gather(sweeper, return_exceptions=True)
             await jobs.close()
+            resolver.close()
 
     app = FastAPI(
         title="DOWNLY API",
@@ -74,6 +79,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
     )
 
+    app.add_middleware(SecurityHeadersMiddleware, production=settings.environment == "production")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "invalid_request")
+        return JSONResponse(
+            {"error": ApiError(code).payload()}, status_code=exc.status_code, headers=exc.headers
+        )
+
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError):
         return JSONResponse(
@@ -89,19 +103,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(Exception)
     async def server_error(request: Request, exc: Exception):
-        return JSONResponse({"error": ApiError("temporary_error").payload()}, status_code=500)
+        return JSONResponse(
+            {"error": ApiError("temporary_error").payload()},
+            status_code=500,
+            headers=security_headers(settings.environment == "production", True),
+        )
 
     @app.get("/api/health")
     async def health():
         return {"status": "ok", "service": "downly-api", "version": "0.2.0"}
 
     async def public_url(value: str) -> str:
-        try:
-            return await asyncio.wait_for(
-                asyncio.to_thread(check_public_url, value), settings.socket_timeout_seconds
-            )
-        except TimeoutError:
-            raise ApiError("temporary_error", 503) from None
+        return await resolver.check(value, settings.socket_timeout_seconds)
 
     @app.post("/api/validate-url")
     async def validate_url(body: UrlRequest):
@@ -166,11 +179,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         fmt = next((fmt for fmt in job.formats if fmt["id"] == format_id), None)
         if not fmt:
             raise ApiError("format_not_found", 404)
-        if jobs.downloads >= settings.max_concurrent_downloads:
-            raise ApiError("server_busy", 503)
-        jobs.downloads += 1
+        jobs.acquire_download(job_id, format_id)
+        deadline = time.monotonic() + settings.download_timeout_seconds
         proxy = GuardedProxy(
-            max_bytes=settings.max_file_bytes + 1024 * 1024,
+            # Wire cap includes bounded TLS overhead; payload cap remains unchanged.
+            max_bytes=settings.max_file_bytes + 1024 * 1024 + settings.max_file_bytes // 256,
             timeout=settings.download_timeout_seconds,
             socket_timeout=settings.socket_timeout_seconds,
         )
@@ -193,9 +206,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 finally:
                     try:
                         if hasattr(proxy, "server"):
-                            proxy.__exit__()
+                            await proxy.__aexit__()
                     finally:
-                        jobs.downloads -= 1
+                        jobs.release_download(job_id, format_id)
 
         try:
             proxy.__enter__()
@@ -206,47 +219,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 fmt.get("user_agent", "DOWNLY/0.2"),
             )
             # No upstream cookie jar or browser/session credentials. A source needing them fails.
-            response = await open_public_stream(client, "GET", fmt["upstream_url"])
-            if response.status_code in (401, 403):
-                raise ApiError("restricted_content", 403)
-            if response.status_code != 200:
-                raise ApiError("source_expired", 502)
-            if response.headers.get("content-encoding", "identity").lower() != "identity":
-                raise ApiError("source_expired", 502)
-            content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
-            if content_type not in (
-                "video/mp4",
-                "video/webm",
-                "video/quicktime",
-                "application/octet-stream",
-            ):
-                raise ApiError("source_expired", 502)
-            try:
-                length = int(response.headers.get("content-length", "0"))
-            except ValueError:
-                length = 0
-            if length <= 0:
-                raise ApiError("source_expired", 502)
-            if length > settings.max_file_bytes:
-                raise ApiError("file_too_large", 413)
-            # Drop any Set-Cookie values accepted during redirects; never use on another request.
-            client.cookies.clear()
+            async with asyncio.timeout_at(deadline):
+                response = await open_public_stream(client, "GET", fmt["upstream_url"])
+            length, content_type = media_headers(
+                response, fmt["container"], settings.max_file_bytes
+            )
         except BaseException as exc:
             with anyio.CancelScope(shield=True):
                 await release()
+            if isinstance(exc, TimeoutError):
+                raise ApiError("processing_timeout") from None
             if isinstance(exc, httpx.HTTPError):
                 raise ApiError("source_expired", 502) from None
             raise
 
         async def stream():
-            total = 0
             try:
-                async with asyncio.timeout(settings.download_timeout_seconds):
-                    async for chunk in response.aiter_raw():
-                        total += len(chunk)
-                        if total > min(settings.max_file_bytes, length):
-                            raise OSError("Source exceeded declared size")
-                        yield chunk
+                async for chunk in exact_stream(
+                    response, length, settings.max_file_bytes, deadline
+                ):
+                    yield chunk
             except (httpx.HTTPError, TimeoutError):
                 # Headers may already be sent: terminate rather than fabricate a valid file.
                 raise OSError("Download interrupted or transfer time limit exceeded") from None
@@ -254,6 +246,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return ManagedStreamingResponse(
             stream(),
             release=release,
+            deadline=deadline,
             media_type=content_type,
             headers={
                 "Content-Length": str(length),

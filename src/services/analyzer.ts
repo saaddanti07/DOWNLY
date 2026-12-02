@@ -19,6 +19,8 @@ export const API_ERROR_CODES = [
   'source_expired',
   'invalid_request',
   'network_error',
+  'download_in_progress',
+  'save_failed',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
@@ -102,22 +104,34 @@ async function request(
 export function parseFormats(value: unknown, jobId: string): VideoFormat[] {
   if (!Array.isArray(value) || !value.length || value.length > 20)
     throw new AnalyzerApiError('no_formats');
+  const ids = new Set<string>();
   return value.map((item: unknown) => {
     const fmt = record(item);
     if (
       typeof fmt.id !== 'string' ||
       !/^\d{1,2}$/.test(fmt.id) ||
       typeof fmt.label !== 'string' ||
+      !fmt.label.trim() ||
       fmt.label.length > 100 ||
+      ids.has(String(fmt.id)) ||
       !['mp4', 'webm', 'mov'].includes(String(fmt.container)) ||
-      (fmt.quality !== null && typeof fmt.quality !== 'string') ||
+      (fmt.quality !== null && (typeof fmt.quality !== 'string' || fmt.quality.length > 40)) ||
       !Number.isSafeInteger(fmt.sizeBytes) ||
       (fmt.sizeBytes as number) <= 0 ||
+      (fmt.sizeBytes as number) > 1024 ** 3 ||
       fmt.url !== `/api/download/${jobId}/${fmt.id}`
     ) {
       throw new AnalyzerApiError('temporary_error');
     }
-    return fmt as unknown as VideoFormat;
+    ids.add(fmt.id as string);
+    return {
+      id: fmt.id,
+      label: fmt.label,
+      container: fmt.container,
+      quality: fmt.quality,
+      sizeBytes: fmt.sizeBytes,
+      url: fmt.url,
+    } as VideoFormat;
   });
 }
 
@@ -173,6 +187,8 @@ export const analyzerService = {
           const options = await request(`/api/download-options?job_id=${jobId}`, signal);
           if (
             options.jobId !== jobId ||
+            !Number.isSafeInteger(options.expiresInSeconds) ||
+            (options.expiresInSeconds as number) > 1800 ||
             typeof options.expiresInSeconds !== 'number' ||
             options.expiresInSeconds <= 0
           ) {
@@ -199,14 +215,11 @@ export const analyzerService = {
     }
   },
 
-  async download(format: VideoFormat, signal: AbortSignal): Promise<Blob> {
-    if (!/^\/api\/download\/[A-Za-z0-9_-]{43}\/\d{1,2}$/.test(format.url)) {
-      throw new AnalyzerApiError('format_not_found');
-    }
-    let response: Response;
+  async download(format: VideoFormat, signal: AbortSignal, writer: DownloadWriter): Promise<void> {
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(610_000)]);
     try {
-      response = await fetch(format.url, {
+      const response = await fetch(downloadUrl(format), {
         signal: deadline,
         credentials: 'omit',
         cache: 'no-store',
@@ -216,23 +229,73 @@ export const analyzerService = {
         const data = record(await response.json());
         throw new AnalyzerApiError(errorCode(record(data.error).code));
       }
+      const length = response.headers.get('Content-Length') ?? '';
+      const expected = Number(length);
       if (
+        !/^[0-9]{1,12}$/.test(length) ||
+        expected <= 0 ||
+        expected > 1024 ** 3 ||
+        !response.body ||
         !/^(video\/(mp4|webm|quicktime)|application\/octet-stream)(;|$)/.test(
           response.headers.get('Content-Type') ?? '',
         )
       ) {
+        await response.body?.cancel();
         throw new AnalyzerApiError('source_expired');
       }
-      const blob = await response.blob();
-      const expected = Number(response.headers.get('Content-Length'));
-      if (blob.size <= 0 || (expected > 0 && blob.size !== expected))
-        throw new AnalyzerApiError('source_expired');
-      return blob;
+      reader = response.body.getReader();
+      let received = 0;
+      for (;;) {
+        deadline.throwIfAborted();
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        if (received > expected) throw new AnalyzerApiError('source_expired');
+        // Backpressure all the way to the staged file; never concatenate a video/blob.
+        for (let offset = 0; offset < value.length; offset += 65536) {
+          await writer.write(value.subarray(offset, offset + 65536));
+        }
+      }
+      deadline.throwIfAborted();
+      if (received !== expected) throw new AnalyzerApiError('source_expired');
+      await writer.close();
     } catch (error) {
+      await writer.abort(error).catch(() => undefined);
       if (signal.aborted) throw error;
       if (deadline.aborted) throw new AnalyzerApiError('processing_timeout');
       if (error instanceof AnalyzerApiError) throw error;
       throw new AnalyzerApiError('network_error');
+    } finally {
+      await reader?.cancel().catch(() => undefined);
+      reader?.releaseLock();
     }
   },
 };
+
+export interface DownloadWriter {
+  write(chunk: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+  abort(reason?: unknown): Promise<void>;
+}
+
+export function downloadUrl(format: VideoFormat): string {
+  const match = /^\/api\/download\/([A-Za-z0-9_-]{43})\/(\d{1,2})$/.exec(format.url);
+  if (!match || match[2] !== format.id) throw new AnalyzerApiError('format_not_found');
+  parseFormats([format], match[1]!);
+  return format.url;
+}
+
+/** Mobile/non-picker fallback: let the browser's download manager stream to disk.
+ * A handoff is NOT a completion notification. Only the server sends an attachment
+ * header on a valid media response; JSON errors can open separately, not as a video.
+ */
+export function openNativeDownload(format: VideoFormat): void {
+  const anchor = document.createElement('a');
+  anchor.href = downloadUrl(format);
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.referrerPolicy = 'no-referrer';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+}

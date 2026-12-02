@@ -2,6 +2,8 @@
 
 The included **Docker deployment serves the existing frontend and FastAPI on the same origin**. Do not deploy only `dist/`: Analyze and Download require the Python service.
 
+> **Paid-service warning:** `render.yaml` retains the existing **PAID `starter` plan**, one instance. This audit has not changed that plan, deployed, provisioned a service, or incurred Render charges. Do not approve a Blueprint/apply action without reviewing and explicitly accepting its cost.
+
 ## 1. Prepare
 
 - Ensure the repository containing these files is available to your Render account.
@@ -35,13 +37,14 @@ DOWNLY_ENVIRONMENT=production
 DOWNLY_SERVE_FRONTEND=true
 DOWNLY_CORS_ORIGINS=[]
 DOWNLY_TRUSTED_PROXY_CIDRS=[]
+DOWNLY_MAX_CONCURRENT_REQUESTS=32
 DOWNLY_MAX_CONCURRENT_ANALYSES=1
 DOWNLY_MAX_CONCURRENT_DOWNLOADS=2
 DOWNLY_MAX_FILE_BYTES=104857600
 DOWNLY_ANALYSIS_TIMEOUT_SECONDS=45
 ```
 
-Optional settings and valid ranges are defined in `backend/app/config.py`, with a full example in `.env.example`. Render environment variables override `.env`; no `.env` file needs to be uploaded or committed. No API keys are required. Never put backend secrets in `VITE_*`, JavaScript, build arguments, source-control files or frontend configuration.
+Optional settings and valid ranges are defined in `backend/app/config.py`, with a full example in `.env.example`. Render environment variables override `.env`; no `.env` file needs to be uploaded or committed. No secret/API-key environment variables are required. Required deployment overrides are `DOWNLY_ENVIRONMENT=production` and `DOWNLY_SERVE_FRONTEND=true` (the Docker image already supplies both); Render supplies `PORT`. All numeric limits have validated defaults. No API keys are required. Never put backend secrets in `VITE_*`, JavaScript, build arguments, source-control files or frontend configuration.
 
 `DOWNLY_BACKEND_URL` is **only a local Vite proxy setting**. It is unnecessary on Render because the API and frontend share an origin. The browser always calls relative `/api/...` paths.
 
@@ -66,12 +69,18 @@ A live upstream attempt in this development sandbox returned an access/network e
 
 - **One worker, one instance:** jobs, short-lived results, capacity counters and rate limits are in memory. Restart/redeploy clears them; users must analyze again. Before horizontal scaling, introduce a shared store, queue, distributed limits and durable job coordination.
 - **Memory:** Linux workers have a 384 MiB address-space cap (not a preallocation). The parent also needs memory for dependencies and network buffers. Monitor actual usage and lower concurrency/metadata limits or choose a larger plan if needed. Do not assume unlimited memory or bandwidth.
-- **Storage:** no persistent disk is needed; no media is permanently stored. Files pass through the server to the browser, which buffers a complete blob for saving. Large transfers consume outbound bandwidth and may incur costs.
+- **Storage:** no persistent disk is needed; no media is permanently stored. Files pass through the server to the browser, which uses a streamed save-file writer where supported or its native download manager. No full-video JavaScript blob is allocated. Large transfers consume outbound bandwidth and may incur costs.
 - **Logging/privacy:** the Docker start command disables Uvicorn access logs. Audit Render/edge/provider logs and retention separately; capability URLs and source URLs must not be logged in custom telemetry. Never log raw provider errors or request bodies.
-- **Timeouts/proxies:** ensure ingress timeouts support configured transfers. A platform or ingress disconnect can abort a stream even below application limits. The UI reports failure rather than saving a partial blob.
+- **Timeouts/proxies:** ensure ingress timeouts support configured transfers. A platform or ingress disconnect can abort a stream even below application limits. The streamed save-file path aborts incomplete staged files. In the native-manager path, the browser owns progress/failure reporting; the page only reports handoff, never completion. Test real mobile/desktop download-manager behavior before launch.
 - **Dependency maintenance:** `yt-dlp` platform extractors change frequently. Update its pinned version deliberately, run security/contract tests, and re-test permitted real sources. The application never self-updates dependencies at runtime.
 - **Health is liveness only:** a green health check does not imply any platform is reachable or that content is authorized/downloadable.
 - **TLS and network:** use Render's HTTPS URL. Add infrastructure egress controls and edge-level abuse protection where available. Do not expose the internal loopback egress proxy or enable unreviewed extractor plugins/network backends.
+
+## Audit evidence and remaining checks
+
+See [the final audit](AUDIT.md) for exact local test results and limitations. Native attachment transport has been exercised in desktop headless Chromium and Android-emulated Chromium, **not on physical Android devices or all desktop browsers**. The save-picker path has contract tests, not a real OS save-dialog certification. There is no new evidence that any social platform successfully downloads. Docker is not available in this sandbox, and no Render deployment has been performed.
+
+Production adds HSTS (for HTTPS clients), anti-framing, nosniff, referrer policy and a limited CSP (`base-uri`, `object-src`, `frame-ancestors`); it intentionally does not disable existing inline styles/locale initialization. Development previews remain embeddable. Keep the single-worker shutdown command, now with a 15-second graceful-shutdown ceiling; unfinished transfers can be interrupted on redeploy and must not be treated as completed.
 
 ## Local Docker check (optional)
 

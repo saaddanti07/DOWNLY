@@ -3,9 +3,27 @@
 import ipaddress
 import re
 import socket
-from urllib.parse import unquote, urlsplit, urlunsplit
+import threading
+import time
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from .errors import ApiError
+
+# Explicitly exclude transition/translation and special ranges whose classification
+# differs between supported Python patch versions (notably Python 3.11).
+DNS_SLOTS = threading.BoundedSemaphore(8)
+
+SPECIAL_NETWORKS = tuple(
+    ipaddress.ip_network(value)
+    for value in (
+        "192.0.0.0/24",
+        "192.88.99.0/24",
+        "64:ff9b::/96",
+        "64:ff9b:1::/48",
+        "2001::/23",
+        "2002::/16",
+    )
+)
 
 DOMAINS = {
     "tiktok": ("tiktok.com",),
@@ -23,6 +41,9 @@ def public_ip(value: str) -> bool:
             ip.is_global
             and not ip.is_multicast
             and not ip.is_reserved
+            and not any(
+                ip in network for network in SPECIAL_NETWORKS if ip.version == network.version
+            )
             and not getattr(ip, "ipv4_mapped", None)
             and not (isinstance(ip, ipaddress.IPv6Address) and (ip.sixtofour or ip.teredo))
         )
@@ -64,7 +85,12 @@ def clean_url(value: str) -> str:
             or host == "localhost"
         ):
             raise ApiError("unsafe_url", 422)
-        return urlunsplit((parts.scheme.lower(), host, parts.path or "/", parts.query, ""))
+        path = quote(parts.path or "/", safe="/:@!$&'()*+,;=-._~%")
+        query = quote(parts.query, safe="/?:@!$&'()*+,;=-._~%")
+        normalized = urlunsplit((parts.scheme.lower(), host, path, query, ""))
+        if len(normalized) > 4096 or re.search(r"%(?![0-9a-fA-F]{2})", normalized):
+            raise ValueError()
+        return normalized
     except (ValueError, UnicodeError):
         raise ApiError("invalid_url", 422) from None
 
@@ -79,10 +105,15 @@ def detect_platform(url: str) -> str:
 
 def resolve_public(host: str, port: int) -> list:
     """Reject the entire answer if ANY address is unsafe. Return pinned sockaddr values."""
+    if not DNS_SLOTS.acquire(blocking=False):
+        raise ApiError("server_busy")
     try:
-        answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except OSError:
-        raise ApiError("temporary_error", 503) from None
+        try:
+            answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError:
+            raise ApiError("temporary_error") from None
+    finally:
+        DNS_SLOTS.release()
     if not answers or any(not public_ip(answer[4][0]) for answer in answers):
         raise ApiError("unsafe_url", 422)
     return answers
@@ -99,9 +130,13 @@ def connect_public(host: str, port: int, timeout: float) -> socket.socket:
     if port not in (80, 443):
         raise ApiError("unsafe_url", 422)
     # Connect to the validated sockaddr, never re-resolve between check and connect.
+    deadline = time.monotonic() + timeout
     for family, kind, proto, _, sockaddr in resolve_public(host, port):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
         sock = socket.socket(family, kind, proto)
-        sock.settimeout(timeout)
+        sock.settimeout(remaining)
         try:
             sock.connect(sockaddr)
             return sock

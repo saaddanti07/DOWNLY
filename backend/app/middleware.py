@@ -16,6 +16,7 @@ class LimitsMiddleware:
         self.settings = settings
         self.buckets = OrderedDict()
         self.max_clients = 10000
+        self.active = 0
         self.trusted_proxies = [
             ipaddress.ip_network(value) for value in settings.trusted_proxy_cidrs
         ]
@@ -40,6 +41,26 @@ class LimitsMiddleware:
             return peer
 
     async def __call__(self, scope, receive, send):
+        bounded = (
+            scope["type"] == "http"
+            and scope["path"].startswith("/api/")
+            and not (scope["path"] == "/api/health" and scope["method"] == "GET")
+        )
+        if not bounded:
+            return await self.dispatch(scope, receive, send)
+        if self.active >= self.settings.max_concurrent_requests:
+            return await JSONResponse(
+                {"error": ApiError("server_busy").payload()},
+                status_code=503,
+                headers={"Retry-After": "10"},
+            )(scope, receive, send)
+        self.active += 1
+        try:
+            return await self.dispatch(scope, receive, send)
+        finally:
+            self.active -= 1
+
+    async def dispatch(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         path = scope["path"]
@@ -69,11 +90,11 @@ class LimitsMiddleware:
             }[kind]
             now = time.monotonic()
             # Fail closed when full rather than evicting active clients (which resets limits).
-            for key in list(self.buckets):
-                if not self.buckets[key] or self.buckets[key][-1] <= now - 60:
-                    self.buckets.pop(key)
-                else:
+            while self.buckets:
+                oldest = next(iter(self.buckets.values()))
+                if oldest and oldest[-1] > now - 60:
                     break
+                self.buckets.popitem(last=False)
             key = (client, kind)
             if key not in self.buckets and len(self.buckets) >= self.max_clients:
                 return await fail("server_busy", 503)
@@ -111,18 +132,59 @@ class LimitsMiddleware:
             except TimeoutError:
                 return await fail("processing_timeout", 408)
 
+            original_receive = receive
+            body = bytes(chunks)
+            replayed = False
+
             async def replay():
-                return {"type": "http.request", "body": bytes(chunks), "more_body": False}
+                nonlocal replayed
+                if replayed:
+                    return await original_receive()
+                replayed = True
+                return {"type": "http.request", "body": body, "more_body": False}
 
             receive = replay
 
+        await self.app(scope, receive, send)
+
+
+def security_headers(production: bool, api: bool) -> dict[str, str]:
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    }
+    if api:
+        headers["Cache-Control"] = "no-store"
+    if production:
+        headers.update(
+            {
+                "Strict-Transport-Security": "max-age=31536000",
+                "X-Frame-Options": "DENY",
+                "Content-Security-Policy": "base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+            }
+        )
+    return headers
+
+
+class SecurityHeadersMiddleware:
+    def __init__(self, app, production: bool):
+        self.app = app
+        self.production = production
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        additions = security_headers(self.production, scope["path"].startswith("/api/"))
+
         async def safe_send(message):
             if message["type"] == "http.response.start":
-                message["headers"] = list(message.get("headers", [])) + [
-                    (b"cache-control", b"no-store"),
-                    (b"x-content-type-options", b"nosniff"),
-                    (b"referrer-policy", b"no-referrer"),
-                ]
+                keys = {key.lower().encode() for key in additions}
+                message["headers"] = [
+                    (key, value)
+                    for key, value in message.get("headers", [])
+                    if key.lower() not in keys
+                ] + [(key.lower().encode(), value.encode()) for key, value in additions.items()]
             await send(message)
 
         await self.app(scope, receive, safe_send)

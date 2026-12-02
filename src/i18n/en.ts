@@ -63,10 +63,14 @@ export const en = {
     authorization:
       'I own this video or have explicit permission to download it, and my use complies with the platform’s terms. Public availability alone does not grant permission.',
     ready: {
+      bytes: 'B',
+      kibibytes: 'KiB',
+      browserManaged:
+        'Handed to your browser. Check Downloads for progress and completion; this page cannot verify a browser-managed save. An error may open in a separate tab.',
       title: 'Available formats',
       description:
         'Only standalone, non-DRM video files with audio are listed. Your permission confirmation is not independent proof of rights.',
-      megabytes: 'MB',
+      megabytes: 'MiB',
       download: 'Download',
       downloading: 'Downloading…',
       saved: 'Save again',
@@ -74,6 +78,10 @@ export const en = {
         'Results expire shortly. If a source expires, analyze the link again. Files are transferred through DOWNLY with size and time limits.',
     },
     apiErrors: {
+      download_in_progress:
+        'This format is already transferring. Check browser Downloads before retrying.',
+      save_failed:
+        'Could not open or write the selected file. Check save permissions and available storage.',
       invalid_url: 'Enter a valid HTTP or HTTPS video URL without credentials or custom ports.',
       unsupported_platform: 'Use a video link from TikTok, Instagram, Facebook, or YouTube.',
       unsafe_url: 'This URL or its destination is not a permitted public internet address.',

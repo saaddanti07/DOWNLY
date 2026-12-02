@@ -128,7 +128,7 @@ describe('real API client contracts', () => {
     expect(parseFormats([format], jobId)).toEqual([format]);
   });
 
-  it('validates downloads and returns actual bytes', async () => {
+  it('streams actual bytes to a staged file and closes only on completion', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
@@ -137,11 +137,19 @@ describe('real API client contracts', () => {
         }),
       ),
     );
-    const blob = await analyzerService.download(
+    const writer = {
+      write: vi.fn<(chunk: Uint8Array) => Promise<void>>().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      abort: vi.fn().mockResolvedValue(undefined),
+    };
+    await analyzerService.download(
       format as Parameters<typeof analyzerService.download>[0],
       new AbortController().signal,
+      writer,
     );
-    expect(blob.size).toBe(3);
+    expect(writer.write).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]));
+    expect(writer.close).toHaveBeenCalledOnce();
+    expect(writer.abort).not.toHaveBeenCalled();
   });
 
   it('does not save API download errors as media', async () => {
@@ -153,7 +161,83 @@ describe('real API client contracts', () => {
       analyzerService.download(
         format as Parameters<typeof analyzerService.download>[0],
         new AbortController().signal,
+        { write: vi.fn(), close: vi.fn(), abort: vi.fn().mockResolvedValue(undefined) },
       ),
     ).rejects.toMatchObject({ code: 'job_not_found' });
+  });
+});
+
+describe('audited transfer contracts (test-only network fixtures)', () => {
+  const writer = () => ({
+    write: vi.fn<(chunk: Uint8Array) => Promise<void>>().mockResolvedValue(undefined),
+    close: vi.fn().mockResolvedValue(undefined),
+    abort: vi.fn().mockResolvedValue(undefined),
+  });
+  const testedFormat = format as Parameters<typeof analyzerService.download>[0];
+  it.each(['2', '4', '', '0', '-1'])(
+    'aborts a mismatched or invalid declared length %s',
+    async (length) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response(new Uint8Array([1, 2, 3]), {
+            headers: { 'Content-Type': 'video/mp4', 'Content-Length': length },
+          }),
+        ),
+      );
+      const staged = writer();
+      await expect(
+        analyzerService.download(testedFormat, new AbortController().signal, staged),
+      ).rejects.toMatchObject({ code: 'source_expired' });
+      expect(staged.abort).toHaveBeenCalledOnce();
+      expect(staged.close).not.toHaveBeenCalled();
+    },
+  );
+  it('does not commit a file if the read fails after bytes were received', async () => {
+    let reads = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!reads++) controller.enqueue(new Uint8Array([1, 2, 3]));
+        else controller.error(new Error('interrupted'));
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(stream, { headers: { 'Content-Type': 'video/mp4', 'Content-Length': '3' } }),
+        ),
+    );
+    const staged = writer();
+    await expect(
+      analyzerService.download(testedFormat, new AbortController().signal, staged),
+    ).rejects.toBeDefined();
+    expect(staged.abort).toHaveBeenCalledOnce();
+    expect(staged.close).not.toHaveBeenCalled();
+  });
+  it('writes bounded chunks with backpressure instead of allocating a full-file blob', async () => {
+    const data = new Uint8Array(200000);
+    const response = new Response(data, {
+      headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(data.length) },
+    });
+    const blob = vi.spyOn(response, 'blob');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    const staged = writer();
+    await analyzerService.download(testedFormat, new AbortController().signal, staged);
+    expect(blob).not.toHaveBeenCalled();
+    expect(staged.write.mock.calls.every(([chunk]: [Uint8Array]) => chunk.length <= 65536)).toBe(
+      true,
+    );
+    expect(staged.write.mock.calls.reduce((n, [chunk]: [Uint8Array]) => n + chunk.length, 0)).toBe(
+      data.length,
+    );
+  });
+  it('rejects duplicate IDs and nonfinite option metadata', () => {
+    expect(() => parseFormats([format, format], jobId)).toThrow(AnalyzerApiError);
+    expect(() => parseFormats([{ ...format, sizeBytes: Infinity }], jobId)).toThrow(
+      AnalyzerApiError,
+    );
+    expect(() => parseFormats([{ ...format, label: '' }], jobId)).toThrow(AnalyzerApiError);
   });
 });

@@ -1,11 +1,15 @@
 import { Download, CircleCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { formatFileSize } from '@/lib/fileSize';
+
 import { Button } from '@/components/ui/Button';
 import { useTranslation } from '@/i18n/useTranslation';
 import {
   AnalyzerApiError,
   analyzerService,
+  openNativeDownload,
+  type DownloadWriter,
   type AnalyzedVideo,
   type ApiErrorCode,
   type VideoFormat,
@@ -16,6 +20,7 @@ export function DownloadOptions({ video }: { video: AnalyzedVideo }) {
   const { t, locale } = useTranslation();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [handedOff, setHandedOff] = useState(false);
   const [error, setError] = useState<ApiErrorCode | null>(null);
   const [expired, setExpired] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
@@ -30,29 +35,41 @@ export function DownloadOptions({ video }: { video: AnalyzedVideo }) {
   }, [video]);
 
   const download = async (format: VideoFormat) => {
-    if (controllerRef.current) return;
+    if (expired || !video.formats.includes(format) || controllerRef.current) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     setPendingId(format.id);
     setError(null);
     setSavedId(null);
+    setHandedOff(false);
     try {
-      const blob = await analyzerService.download(format, controller.signal);
+      const picker = (
+        window as Window & {
+          showSaveFilePicker?: (options: {
+            suggestedName: string;
+          }) => Promise<{ createWritable(): Promise<DownloadWriter> }>;
+        }
+      ).showSaveFilePicker;
+      if (!picker) {
+        openNativeDownload(format);
+        setHandedOff(true);
+        return; // Browser owns this transfer; never mark it saved/completed here.
+      }
+      const handle = await picker.call(window, {
+        suggestedName: `downly-${format.id}.${format.container}`,
+      });
+      const writable = await handle.createWritable();
+      if (controller.signal.aborted) {
+        await writable.abort();
+        return;
+      }
+      await analyzerService.download(format, controller.signal, writable);
       if (controller.signal.aborted) return;
-      const objectUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = objectUrl;
-      anchor.download = `downly-${format.id}.${format.container}`;
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      setTimeout(() => {
-        URL.revokeObjectURL(objectUrl);
-      }, 30_000);
       setSavedId(format.id);
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
       if (!controller.signal.aborted)
-        setError(error instanceof AnalyzerApiError ? error.code : 'network_error');
+        setError(error instanceof AnalyzerApiError ? error.code : 'save_failed');
     } finally {
       if (!controller.signal.aborted) setPendingId(null);
       if (controllerRef.current === controller) controllerRef.current = null;
@@ -75,10 +92,11 @@ export function DownloadOptions({ video }: { video: AnalyzedVideo }) {
             <div className="min-w-0">
               <p className="text-sm font-medium text-white">{format.label}</p>
               <p className="mt-1 text-xs text-slate-400">
-                {new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
-                  format.sizeBytes / 1024 / 1024,
-                )}{' '}
-                {t('analyzer.ready.megabytes')}
+                {formatFileSize(format.sizeBytes, locale, {
+                  bytes: t('analyzer.ready.bytes'),
+                  kibibytes: t('analyzer.ready.kibibytes'),
+                  mebibytes: t('analyzer.ready.megabytes'),
+                })}
               </p>
             </div>
             <Button
@@ -108,6 +126,11 @@ export function DownloadOptions({ video }: { video: AnalyzedVideo }) {
       <p className="mt-3 text-xs leading-relaxed text-slate-400">
         {expired ? t('analyzer.apiErrors.job_not_found') : t('analyzer.ready.expiry')}
       </p>
+      {handedOff && (
+        <p role="status" className="mt-3 text-xs leading-relaxed text-slate-400">
+          {t('analyzer.ready.browserManaged')}
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-3 text-sm text-rose-300">
           {t(`analyzer.apiErrors.${error}`)}

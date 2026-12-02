@@ -10,7 +10,7 @@ The existing premium React/TypeScript interface, now connected to a real **FastA
 - The backend starts a bounded, asynchronous `yt-dlp` metadata extraction job.
 - The frontend polls actual job status and displays real errors or available formats.
 - Download options reference working backend routes, not fabricated or exposed CDN URLs.
-- Downloads are streamed through size/time-limited backend transfers. No media is saved to disk; the browser creates a local save only after receiving the file.
+- Downloads are streamed through size/time-limited backend transfers. No media is saved to server disk. The browser uses a staged streaming file writer when available or its native download manager; no full-video JavaScript blob is allocated. Native handoff is not represented as verified completion.
 
 **Public availability is not proof of permission.** The service requires the user's rights confirmation; it does not independently verify ownership or licensing. Only use it for content you own or have permission to download, in accordance with platform terms and applicable law.
 
@@ -79,7 +79,7 @@ This sandbox can run the servers, health checks, security checks and UI/API inte
 
 ## Production / Render
 
-See **[Render deployment instructions](docs/DEPLOYMENT.md)**. `Dockerfile` and `render.yaml` deploy the built frontend and API on **one origin**, without CORS or frontend API secrets.
+See **[Render deployment instructions](docs/DEPLOYMENT.md)**. **The existing `starter` configuration is a paid Render service. Its plan is unchanged; this audit creates no services and performs no deployment.** `Dockerfile` and `render.yaml` deploy the built frontend and API on **one origin**, without CORS or frontend API secrets.
 
 For a local production-style run:
 
@@ -88,7 +88,7 @@ npm run build
 # With the virtual environment activated, from the repository root:
 DOWNLY_SERVE_FRONTEND=true DOWNLY_ENVIRONMENT=production \
   python -m uvicorn app.main:app --app-dir backend \
-  --host 0.0.0.0 --port 8000 --workers 1 --no-access-log --no-proxy-headers
+  --host 0.0.0.0 --port 8000 --workers 1 --timeout-graceful-shutdown 15 --no-access-log --no-proxy-headers
 ```
 
 Use **one process and one instance** with the current in-memory job store and limiter. Jobs expire (10 minutes by default), and restart/redeployment invalidates all jobs. Horizontal scaling requires a shared job/result store, distributed rate limits, and a worker queue first. No autoscaling is configured.
@@ -102,12 +102,18 @@ Configuration is environment-based; `.env.example` lists every supported setting
 
 Defaults: 100 MiB/file, 30-minute source duration, 45-second extraction, 16 MiB extractor wire traffic, 120-second download deadline, 2 concurrent analyses, 3 concurrent downloads, and 200 retained jobs. The Render starter blueprint conservatively reduces concurrency to 1 analysis / 2 downloads. Worker memory/CPU are additionally bounded on Linux. Health is a liveness check, not a test of upstream platforms.
 
+## Final Phase 2 audit
+
+See **[the detailed audit report](docs/AUDIT.md)** for changed files, confirmed bugs/fixes, exact test results and remaining release gates. The design/section layout/theme/animation files are unchanged. Native attachment transport is tested with controlled non-media fixtures in desktop headless Chromium and Android emulation; this is not a real-Android or social-platform download claim.
+
 ## Structure
 
 ```text
 backend/
   app/
-    main.py              FastAPI endpoints and download streaming
+    main.py              FastAPI endpoints and transfer lifecycle
+    downloads.py         Strict headers, bounded exact-length streaming
+    resolver.py          Bounded native DNS work admission
     config.py            Typed environment-based configuration
     security.py          URL validation, public-IP policy, pinned DNS connections
     egress.py            Authenticated, bounded internal egress proxy
